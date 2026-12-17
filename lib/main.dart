@@ -2619,13 +2619,20 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       }
 
       bool endsWithHorizontalRule(List<Map<String, dynamic>> operations) {
-        // Ignore Quill's trailing line-break characters when checking the
-        // last meaningful block. This prevents duplicate separators when a
-        // saved document contains more than its single terminal newline.
+        // Ignore trailing newline characters when checking the last block.
         for (var i = operations.length - 1; i >= 0; i--) {
           final insert = operations[i]['insert'];
           if (insert is String) {
-            final withoutTrailingBreaks = insert.replaceFirst(RegExp(r'\\n+
+            if (insert.replaceAll('\n', '').isEmpty) continue;
+            return false;
+          }
+          if (insert is Map && insert.containsKey('horizontalRule')) {
+            return true;
+          }
+          return false;
+        }
+        return false;
+      }
 
       removeTerminalNewline(mergedDelta);
       removeTerminalNewline(appendedDelta);
