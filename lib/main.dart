@@ -3229,3 +3229,4 @@ class DrawingPainter extends CustomPainter{
   @override
   bool shouldRepaint(covariant DrawingPainter old)=>true;
 }
+// CI trigger: build the latest integrated editor and note-card changes.
