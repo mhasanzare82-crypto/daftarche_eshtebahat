@@ -1598,8 +1598,8 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                   onTap: () => edit(note: featuredNote),
                   child: Container(
                     width: double.infinity,
-                    constraints: const BoxConstraints(minHeight: 104, maxHeight: 104),
-                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                    constraints: const BoxConstraints(minHeight: 88, maxHeight: 88),
+                    padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.topRight,
@@ -1615,7 +1615,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                         Row(
                           children: [
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                               decoration: BoxDecoration(
                                 color: accent,
                                 borderRadius: BorderRadius.circular(30),
@@ -1631,7 +1631,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                             Icon(Icons.format_quote_rounded, size: 25, color: foreground.withValues(alpha: .22)),
                           ],
                         ),
-                        const SizedBox(height: 13),
+                        const SizedBox(height: 5),
                         Text(
                           featuredNote!.title.isEmpty ? 'بدون عنوان' : featuredNote!.title,
                           maxLines: 1,
@@ -1645,7 +1645,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                             fontFamily: appInterfaceFontFamily.value,
                           ),
                         ),
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 2),
                         Text(
                           _notePlainText(featuredNote!.body).split(RegExp(r'[\r\n]')).first.trim(),
                           maxLines: 1,
