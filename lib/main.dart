@@ -183,6 +183,8 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   final pinnedNoteIds=<String>{};
   final pinnedFolderIds=<String>{};
   final Set<String> _selectedNoteIds = <String>{};
+  Timer? _noteHoldTimer;
+  String? _revealedNoteMenuId;
   bool get _selectionMode => _selectedNoteIds.isNotEmpty;
   List<Note> get _selectedNotes => filtered.where((note) => _selectedNoteIds.contains(note.id)).toList();
   final textColorPalette=<int>[];
@@ -192,6 +194,15 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   final noteBackgroundColors=<String, int>{};
   bool globalThemeApplied = false;
   static const defaultThemes=[NoteTheme('یاسی',0xFFEDE7F6),NoteTheme('آبی',0xFFE3F2FD),NoteTheme('سبز',0xFFE8F5E9),NoteTheme('صورتی',0xFFFCE4EC),NoteTheme('هلویی',0xFFFFEAD5)];
+
+  @override
+  void dispose() {
+    _cancelNoteHold();
+    search.dispose();
+    noteAudioPlayer.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
   @override
   void initState(){super.initState();WidgetsBinding.instance.addObserver(this);search.addListener(()=>setState((){}));noteAudioPlayer.onPlayerComplete.listen((_){if(mounted)setState(()=>currentlyPlayingAudio=null);});load();}
@@ -652,6 +663,19 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     await persist();
     _refreshFeaturedNote();
   }
+  void _startNoteHold(Note note) {
+    _noteHoldTimer?.cancel();
+    _noteHoldTimer = Timer(const Duration(seconds: 1), () {
+      if (!mounted || _selectionMode) return;
+      setState(() => _revealedNoteMenuId = note.id);
+    });
+  }
+
+  void _cancelNoteHold() {
+    _noteHoldTimer?.cancel();
+    _noteHoldTimer = null;
+  }
+
   void _toggleNoteSelection(Note note) {
     setState(() {
       if (!_selectedNoteIds.add(note.id)) _selectedNoteIds.remove(note.id);
@@ -1574,7 +1598,8 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                   onTap: () => edit(note: featuredNote),
                   child: Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.fromLTRB(18, 15, 18, 17),
+                    constraints: const BoxConstraints(minHeight: 104, maxHeight: 104),
+                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.topRight,
@@ -1609,7 +1634,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                         const SizedBox(height: 13),
                         Text(
                           featuredNote!.title.isEmpty ? 'بدون عنوان' : featuredNote!.title,
-                          maxLines: 2,
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.start,
                           style: TextStyle(
@@ -1621,16 +1646,11 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                           ),
                         ),
                         const SizedBox(height: 3),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: Container(
-                            width: 34,
-                            height: 3,
-                            decoration: BoxDecoration(
-                              color: foreground.withValues(alpha: .25),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                          ),
+                        Text(
+                          _notePlainText(featuredNote!.body).split(RegExp(r'[\\r\\n]')).first.trim(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 13, height: 1.2, color: foreground.withValues(alpha: .82), fontFamily: appInterfaceFontFamily.value),
                         ),
                       ],
                     ),
@@ -1718,63 +1738,188 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
             final query = search.text.trim();
             final matchingLines = query.isEmpty ? <String>[] : _matchingLines(n, query);
             final selected = _selectedNoteIds.contains(n.id);
-            return Card(elevation:selected?2:0,color:Colors.transparent,clipBehavior:Clip.antiAlias,child:Ink(decoration:BoxDecoration(color:selected?Theme.of(context).colorScheme.primaryContainer:n.backgroundImagePath==null?Color(backgroundColor):null,image:n.backgroundImagePath!=null&&File(n.backgroundImagePath!).existsSync()?DecorationImage(image:FileImage(File(n.backgroundImagePath!)),fit:BoxFit.cover,colorFilter:ColorFilter.mode(Colors.black.withValues(alpha:.12),BlendMode.darken)):null),child:InkWell(onLongPress:()=>_toggleNoteSelection(n),onTap:()=>_selectionMode?_toggleNoteSelection(n):edit(note: n, searchQuery: query.isEmpty ? null : query),child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Row(children:[if(_selectionMode)Checkbox(value:selected,onChanged:(_)=>_toggleNoteSelection(n)),if(pinnedNoteIds.contains(n.id))const Padding(padding:EdgeInsets.only(left:6),child:Icon(Icons.push_pin_rounded,size:17)),Expanded(child:Text(n.title.isEmpty?'بدون عنوان':n.title,style:TextStyle(fontWeight:FontWeight.bold,fontSize:16,color:Color(n.themeTextColor),fontFamily:appInterfaceFontFamily.value))),if(!_selectionMode)IconButton(tooltip:'گزینه‌های یادداشت',onPressed:()=>showNoteMenu(n),icon:const Icon(Icons.more_vert))]),
-              if(query.isNotEmpty && matchingLines.isNotEmpty) ...matchingLines.take(6).map((line)=>Padding(padding:const EdgeInsets.only(top:6),child:_searchHighlightedText(line,query,textColor:Color(n.themeTextColor),fontFamily:appInterfaceFontFamily.value))),
-              if(query.isNotEmpty && matchingLines.isEmpty && n.title.toLowerCase().contains(query.toLowerCase()))_searchHighlightedText('عنوان: ${n.title}',query,textColor:Color(n.themeTextColor),fontFamily:appInterfaceFontFamily.value),
-              if(query.isEmpty && _notePlainText(n.body).isNotEmpty)Text(_notePlainText(n.body),maxLines:fullCardPreview?null:3,overflow:fullCardPreview?TextOverflow.visible:TextOverflow.ellipsis,style:TextStyle(fontSize:16,height:1.45,color:Color(n.themeTextColor),fontFamily:appInterfaceFontFamily.value)),
-              if (query.isEmpty && fullCardPreview && n.images.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: n.images.map<Widget>((path) {
-                      return ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: Image.file(
-                          File(path),
-                          width: 112,
-                          height: 112,
+            final plainNoteText = _notePlainText(n.body).trim();
+            final firstNoteLine = plainNoteText.split(RegExp(r'[\\r\\n]')).first.trim();
+            final menuVisible = _revealedNoteMenuId == n.id && !_selectionMode;
+            return Card(
+              elevation: selected ? 2 : 0,
+              color: Colors.transparent,
+              clipBehavior: Clip.antiAlias,
+              child: Ink(
+                decoration: BoxDecoration(
+                  color: selected
+                      ? Theme.of(context).colorScheme.primaryContainer
+                      : n.backgroundImagePath == null ? Color(backgroundColor) : null,
+                  image: n.backgroundImagePath != null && File(n.backgroundImagePath!).existsSync()
+                      ? DecorationImage(
+                          image: FileImage(File(n.backgroundImagePath!)),
                           fit: BoxFit.cover,
-                          errorBuilder: (context, error, stackTrace) =>
-                              const SizedBox(
-                            width: 112,
-                            height: 112,
-                            child: Center(
-                              child: Icon(Icons.broken_image_outlined),
-                            ),
+                          colorFilter: ColorFilter.mode(
+                            Colors.black.withValues(alpha: .12),
+                            BlendMode.darken,
                           ),
-                        ),
-                      );
-                    }).toList(),
+                        )
+                      : null,
+                ),
+                child: Listener(
+                  onPointerDown: (_) {
+                    if (!_selectionMode) _startNoteHold(n);
+                  },
+                  onPointerUp: (_) => _cancelNoteHold(),
+                  onPointerCancel: (_) => _cancelNoteHold(),
+                  child: InkWell(
+                    onTap: () {
+                      _cancelNoteHold();
+                      if (_selectionMode) {
+                        _toggleNoteSelection(n);
+                      } else {
+                        setState(() => _revealedNoteMenuId = null);
+                        edit(note: n, searchQuery: query.isEmpty ? null : query);
+                      }
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              if (_selectionMode)
+                                Checkbox(value: selected, onChanged: (_) => _toggleNoteSelection(n)),
+                              if (pinnedNoteIds.contains(n.id))
+                                const Padding(
+                                  padding: EdgeInsets.only(left: 6),
+                                  child: Icon(Icons.push_pin_rounded, size: 17),
+                                ),
+                              Expanded(
+                                child: Text(
+                                  n.title.isEmpty ? 'بدون عنوان' : n.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 16,
+                                    color: Color(n.themeTextColor),
+                                    fontFamily: appInterfaceFontFamily.value,
+                                  ),
+                                ),
+                              ),
+                              if (menuVisible)
+                                IconButton(
+                                  tooltip: 'گزینه‌های یادداشت',
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () {
+                                    setState(() => _revealedNoteMenuId = null);
+                                    showNoteMenu(n);
+                                  },
+                                  icon: const Icon(Icons.more_vert),
+                                ),
+                            ],
+                          ),
+                          if (query.isNotEmpty && matchingLines.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: _searchHighlightedText(
+                                matchingLines.first,
+                                query,
+                                textColor: Color(n.themeTextColor),
+                                fontFamily: appInterfaceFontFamily.value,
+                              ),
+                            )
+                          else if (query.isNotEmpty && n.title.toLowerCase().contains(query.toLowerCase()))
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: _searchHighlightedText(
+                                'عنوان: ${n.title}',
+                                query,
+                                textColor: Color(n.themeTextColor),
+                                fontFamily: appInterfaceFontFamily.value,
+                              ),
+                            )
+                          else
+                            Text(
+                              firstNoteLine.isEmpty ? 'بدون متن' : firstNoteLine,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14,
+                                height: 1.25,
+                                color: Color(n.themeTextColor),
+                                fontFamily: appInterfaceFontFamily.value,
+                              ),
+                            ),
+                          if (fullCardPreview && query.isEmpty) ...[
+                            if (n.images.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 8),
+                                child: Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: n.images.map<Widget>((path) => ClipRRect(
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: Image.file(
+                                      File(path),
+                                      width: 112,
+                                      height: 112,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (context, error, stackTrace) => const SizedBox(
+                                        width: 112,
+                                        height: 112,
+                                        child: Center(child: Icon(Icons.broken_image_outlined)),
+                                      ),
+                                    ),
+                                  )).toList(),
+                                ),
+                              ),
+                            if (n.audios.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 8),
+                                child: Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
+                                    for (var audioIndex = 0; audioIndex < n.audios.length; audioIndex++)
+                                      ActionChip(
+                                        avatar: Icon(
+                                          currentlyPlayingAudio == n.audios[audioIndex]
+                                              ? Icons.volume_up_rounded
+                                              : Icons.play_arrow_rounded,
+                                          size: 18,
+                                          color: Color(n.themeTextColor),
+                                        ),
+                                        label: Text(
+                                          'پخش ویس ${audioIndex + 1}',
+                                          style: TextStyle(
+                                            color: Color(n.themeTextColor),
+                                            fontFamily: appInterfaceFontFamily.value,
+                                          ),
+                                        ),
+                                        onPressed: () => playNoteAudio(n.audios[audioIndex]),
+                                        backgroundColor: Color(backgroundColor).withValues(alpha: .75),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text(
+                                date(n.updated),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: Color(n.themeTextColor).withValues(alpha: .65),
+                                  fontFamily: appInterfaceFontFamily.value,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-              if(n.images.isNotEmpty)Padding(padding:const EdgeInsets.only(top:8),child:Text('${n.images.length} تصویر پیوست شده',style:TextStyle(color:Color(n.themeTextColor).withValues(alpha: .7),fontSize:12,fontFamily:appInterfaceFontFamily.value))),
-              if(n.audios.isNotEmpty)Padding(
-                padding:const EdgeInsets.only(top:8),
-                child:Wrap(
-                  spacing:6,
-                  runSpacing:4,
-                  children:[
-                    for(var audioIndex=0;audioIndex<n.audios.length;audioIndex++)
-                      ActionChip(
-                        avatar:Icon(
-                          currentlyPlayingAudio==n.audios[audioIndex]
-                              ? Icons.volume_up_rounded
-                              : Icons.play_arrow_rounded,
-                          size:18,
-                          color:Color(n.themeTextColor),
-                        ),
-                        label:Text('پخش ویس ${audioIndex+1}',style:TextStyle(color:Color(n.themeTextColor),fontFamily:appInterfaceFontFamily.value)),
-                        onPressed:()=>playNoteAudio(n.audios[audioIndex]),
-                        backgroundColor:Color(backgroundColor).withValues(alpha: .75),
-                      ),
-                  ],
-                ),
               ),
-              const SizedBox(height:8),Text(date(n.updated),style:TextStyle(fontSize:11,color:Color(n.themeTextColor).withValues(alpha: .65),fontFamily:appInterfaceFontFamily.value)),
-            ])))));
+            );
           })),
       ])),
     ));
