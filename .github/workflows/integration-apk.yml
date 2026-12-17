@@ -9,6 +9,7 @@ on:
       - 'pubspec.yaml'
       - 'pubspec.lock'
       - 'android/**'
+      - '.github/workflows/**'
   workflow_dispatch:
 
 permissions:
@@ -16,7 +17,7 @@ permissions:
 
 concurrency:
   group: integration-apk-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
