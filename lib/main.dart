@@ -2603,21 +2603,49 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
           .map((op) => Map<String, dynamic>.from(op))
           .toList();
 
-      // Quill documents always end in a newline. Remove only the draft's
-      // terminal newline, then append the exact separator as its own line.
-      if (appendedDelta.isNotEmpty) {
-        final lastInsert = appendedDelta.last['insert'];
+      // Quill documents end with a terminal newline. Remove it temporarily
+      // so horizontal-rule embeds can be inserted as real standalone blocks.
+      void removeTerminalNewline(List<Map<String, dynamic>> operations) {
+        if (operations.isEmpty) return;
+        final lastInsert = operations.last['insert'];
         if (lastInsert is String && lastInsert.endsWith('\n')) {
           final shortened = lastInsert.substring(0, lastInsert.length - 1);
           if (shortened.isEmpty) {
-            appendedDelta.removeLast();
+            operations.removeLast();
           } else {
-            appendedDelta.last['insert'] = shortened;
+            operations.last['insert'] = shortened;
           }
         }
       }
+
+      bool endsWithHorizontalRule(List<Map<String, dynamic>> operations) {
+        for (var i = operations.length - 1; i >= 0; i--) {
+          final insert = operations[i]['insert'];
+          if (insert is String && insert.isEmpty) continue;
+          return insert is Map && insert.containsKey('horizontalRule');
+        }
+        return false;
+      }
+
+      removeTerminalNewline(mergedDelta);
+      removeTerminalNewline(appendedDelta);
+
+      // Add a separator before the new content only when the previous
+      // content does not already end with a horizontal-rule embed.
+      if (!endsWithHorizontalRule(mergedDelta)) {
+        mergedDelta.add({'insert': '\n'});
+        mergedDelta.add({'insert': {'horizontalRule': true}});
+        mergedDelta.add({'insert': '\n'});
+      }
+
       mergedDelta.addAll(appendedDelta);
-      mergedDelta.add({'insert': '\n-------------------------------------------------------------------\n'});
+
+      // Every appended entry is terminated by exactly one horizontal rule.
+      if (!endsWithHorizontalRule(mergedDelta)) {
+        mergedDelta.add({'insert': '\n'});
+        mergedDelta.add({'insert': {'horizontalRule': true}});
+      }
+      mergedDelta.add({'insert': '\n'});
 
       final newImagePaths = <String>[];
       for (final op in delta) {
