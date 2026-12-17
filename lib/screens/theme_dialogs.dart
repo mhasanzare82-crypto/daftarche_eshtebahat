@@ -10,7 +10,7 @@ class ThemeManagerResult {
   const ThemeManagerResult(this.themes, this.randomThemeNames, this.textColorPalette, this.appFontFamily, this.appThemeName);
 }
 
-class ThemeManagerDialog extends StatefulWidget {
+class ThemeManagerPage extends StatefulWidget {
   final List<NoteTheme> initialThemes;
   final List<String> customFonts;
   final List<String> initialRandomThemeNames;
@@ -18,7 +18,7 @@ class ThemeManagerDialog extends StatefulWidget {
   final String initialAppFontFamily;
   final String initialAppThemeName;
   final Future<List<String>> Function()? onAddCustomFont;
-  const ThemeManagerDialog({
+  const ThemeManagerPage({
     super.key,
     required this.initialThemes,
     this.customFonts = const [],
@@ -29,10 +29,10 @@ class ThemeManagerDialog extends StatefulWidget {
     this.onAddCustomFont,
   });
   @override
-  State<ThemeManagerDialog> createState() => _ThemeManagerDialogState();
+  State<ThemeManagerPage> createState() => _ThemeManagerPageState();
 }
 
-class _ThemeManagerDialogState extends State<ThemeManagerDialog> {
+class _ThemeManagerPageState extends State<ThemeManagerPage> {
   late List<NoteTheme> palette;
   late List<String> fonts;
   late List<int> textColorPalette;
@@ -88,20 +88,17 @@ class _ThemeManagerDialogState extends State<ThemeManagerDialog> {
   @override
   Widget build(BuildContext context) => Directionality(
     textDirection: TextDirection.rtl,
-    child: Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 20),
-      child: SizedBox(
-        width: 520,
-        height: MediaQuery.sizeOf(context).height * .86,
+    child: Scaffold(
+      appBar: AppBar(
+        title: const Text('مدیریت تم‌ها', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+        leading: IconButton(
+          tooltip: 'بازگشت',
+          onPressed: () => Navigator.pop(context),
+          icon: const Icon(Icons.arrow_back),
+        ),
+      ),
+      body: SafeArea(
         child: Column(children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
-            child: Row(children: [
-              const Expanded(child: Text('مدیریت تم‌ها', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold))),
-              IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
-            ]),
-          ),
-          const Divider(height: 1),
           Expanded(child: ListView(padding: const EdgeInsets.all(16), children: [
             _sectionTitle('۱. فونت‌ها', Icons.font_download_outlined),
             const SizedBox(height: 6),
