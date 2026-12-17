@@ -1650,77 +1650,111 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
               );
             }),
           ),
-        Padding(padding:const EdgeInsets.fromLTRB(20,8,20,18),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Row(children:[
-            IconButton(
-              tooltip:'جستجو',
-              onPressed:(){
-                final expandSearch = !isSearchExpanded;
-                setState(() => isSearchExpanded = expandSearch);
-                if (!expandSearch) search.clear();
-              },
-              icon:const Icon(Icons.search),
-            ),
-            if(isSearchExpanded)
-              Expanded(child:TextField(
-                controller:search,
-                autofocus:true,
-                decoration:InputDecoration(
-                  hintText:'جستجو',
-                  filled:true,
-                  fillColor:Colors.white,
-                  border:OutlineInputBorder(borderRadius:BorderRadius.circular(16),borderSide:BorderSide.none),
-                ),
-              )),
-          ]),
-          const SizedBox(height:8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: _folderFilterChip(
-                    label: 'همه',
-                    selected: showUnfiledOnly && !showPinnedOnly,
-                    onTap: () => setState(() { selectedFolderId = null; showUnfiledOnly = true; showPinnedOnly = false; }),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  IconButton(
+                    tooltip: 'جستجو',
+                    onPressed: () {
+                      final expandSearch = !isSearchExpanded;
+                      setState(() => isSearchExpanded = expandSearch);
+                      if (!expandSearch) {
+                        search.clear();
+                        FocusScope.of(context).unfocus();
+                      }
+                    },
+                    icon: const Icon(Icons.search),
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: _folderFilterChip(
-                    label: 'سنجاق‌شده‌ها',
-                    selected: showPinnedOnly,
-                    onTap: () => setState(() { selectedFolderId = null; showUnfiledOnly = false; showPinnedOnly = true; }),
-                    icon: Icons.push_pin_rounded,
+                  Expanded(
+                    child: isSearchExpanded
+                        ? TextField(
+                            controller: search,
+                            autofocus: true,
+                            textInputAction: TextInputAction.search,
+                            onSubmitted: (_) {
+                              setState(() {
+                                isSearchExpanded = false;
+                                search.clear();
+                              });
+                              FocusScope.of(context).unfocus();
+                            },
+                            decoration: InputDecoration(
+                              hintText: 'جستجو',
+                              filled: true,
+                              fillColor: Colors.white,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(16),
+                                borderSide: BorderSide.none,
+                              ),
+                            ),
+                          )
+                        : SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 8),
+                                  child: _folderFilterChip(
+                                    label: 'همه',
+                                    selected: showUnfiledOnly && !showPinnedOnly,
+                                    onTap: () => setState(() {
+                                      selectedFolderId = null;
+                                      showUnfiledOnly = true;
+                                      showPinnedOnly = false;
+                                    }),
+                                  ),
+                                ),
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 8),
+                                  child: _folderFilterChip(
+                                    label: 'سنجاق‌شده‌ها',
+                                    selected: showPinnedOnly,
+                                    onTap: () => setState(() {
+                                      selectedFolderId = null;
+                                      showUnfiledOnly = false;
+                                      showPinnedOnly = true;
+                                    }),
+                                    icon: Icons.push_pin_rounded,
+                                  ),
+                                ),
+                                ...visibleFolders.map((folder) => Padding(
+                                  padding: const EdgeInsets.only(left: 8),
+                                  child: _folderFilterChip(
+                                    label: folder.name,
+                                    selected: selectedFolderId == folder.id && !showPinnedOnly,
+                                    onTap: () => setState(() {
+                                      selectedFolderId = folder.id;
+                                      showUnfiledOnly = false;
+                                      showPinnedOnly = false;
+                                    }),
+                                    icon: pinnedFolderIds.contains(folder.id)
+                                        ? Icons.push_pin_rounded
+                                        : Icons.folder_outlined,
+                                  ),
+                                )),
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 8),
+                                  child: _folderFilterChip(
+                                    label: '',
+                                    selected: false,
+                                    onTap: manageFolders,
+                                    icon: Icons.folder_special_outlined,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                   ),
-                ),
-                ...visibleFolders.map((folder) => Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    _folderFilterChip(
-                      label: folder.name,
-                      selected: selectedFolderId == folder.id && !showPinnedOnly,
-                      onTap: () => setState(() { selectedFolderId = folder.id; showUnfiledOnly = false; showPinnedOnly = false; }),
-                      icon: pinnedFolderIds.contains(folder.id) ? Icons.push_pin_rounded : Icons.folder_outlined,
-                    ),
-
-                  ]),                )),
-                Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: _folderFilterChip(
-                    label: '',
-                    selected: false,
-                    onTap: manageFolders,
-                    icon: Icons.folder_special_outlined,
-                  ),
-                ),
-              ],
-            ),
+                ],
+              ),
+              const SizedBox(height: 16),
+            ],
           ),
-          const SizedBox(height:16),
-
-        ])),
+        ),
         Expanded(child:loading?const Center(child:CircularProgressIndicator()):items.isEmpty
           ? const SizedBox.shrink()
           :ListView.separated(padding:const EdgeInsets.fromLTRB(20,0,20,100),itemCount:items.length,separatorBuilder: (_, _) => const SizedBox(height: 10),itemBuilder:(_,i){
