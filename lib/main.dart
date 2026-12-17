@@ -3036,7 +3036,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
           icon: Icon(
             _showAdditionalToolbar
                 ? Icons.keyboard_arrow_down_rounded
-                : Icons.more_horiz_rounded,
+                : Icons.keyboard_arrow_up_rounded,
             color: Colors.black,
           ),
         ),
@@ -3062,7 +3062,19 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
           children: [
             if (_showAdditionalToolbar)
               scrollableToolbarRow(additionalControls),
-            scrollableToolbarRow(primaryControls),
+            SizedBox(
+              height: 52,
+              width: double.infinity,
+              child: Row(
+                textDirection: TextDirection.rtl,
+                children: [
+                  for (final control in primaryControls)
+                    Expanded(
+                      child: Center(child: control),
+                    ),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -3171,8 +3183,6 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
             ]),
           ),
           const SizedBox(height: 4),
-          if (MediaQuery.viewInsetsOf(context).bottom == 0) _buildEditorToolbar(),
-          if (MediaQuery.viewInsetsOf(context).bottom == 0) const Divider(height: 1),
           Expanded(
             child: quill.QuillEditor.basic(
               controller: controller,
@@ -3226,13 +3236,15 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
             ),
         ]),
       ),
+      // Dock the editor controls at the bottom edge of the app viewport.
+      // Scaffold moves this bar directly above the software keyboard when
+      // resizeToAvoidBottomInset is enabled. It is not part of the note scroll.
       bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
-          ? SafeArea(
-              top: false,
+          ? Material(
+              color: Color(themeColor),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Divider(height: 1),
                   _buildEditorToolbar(),
                 ],
               ),
