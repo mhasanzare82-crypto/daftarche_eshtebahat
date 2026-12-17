@@ -3046,23 +3046,41 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       );
     }
 
+    // Use plain IconButtons in the primary strip instead of nesting
+    // QuillSimpleToolbar. Quill's internal layout can impose its own button
+    // constraints and cause apparent icon drift inside otherwise fixed slots.
+    // The parent Row gives each of these five controls one equal-width slot.
     final primaryControls = <Widget>[
-      _buildToolbarControl('horizontalRule'),
-      _buildUndoButton(),
-      _buildRedoButton(),
-      _buildAddImageButton(),
-      _toolbarButtonSurface(
-        IconButton(
-          tooltip: _showAdditionalToolbar ? 'بستن ابزارهای بیشتر' : 'ابزارهای بیشتر',
-          onPressed: () => setState(
-            () => _showAdditionalToolbar = !_showAdditionalToolbar,
-          ),
-          icon: Icon(
-            _showAdditionalToolbar
-                ? Icons.keyboard_arrow_down_rounded
-                : Icons.keyboard_arrow_up_rounded,
-            color: Colors.black,
-          ),
+      IconButton(
+        tooltip: 'درج خط افقی',
+        onPressed: insertHorizontalRule,
+        icon: const Icon(Icons.horizontal_rule_rounded, color: Colors.black),
+      ),
+      IconButton(
+        tooltip: 'بازگشت',
+        onPressed: controller.undo,
+        icon: const Icon(Icons.undo_rounded, color: Colors.black),
+      ),
+      IconButton(
+        tooltip: 'انجام دوباره',
+        onPressed: controller.redo,
+        icon: const Icon(Icons.redo_rounded, color: Colors.black),
+      ),
+      IconButton(
+        tooltip: 'افزودن تصویر',
+        onPressed: addImage,
+        icon: const Icon(Icons.add_photo_alternate_rounded, color: Colors.black),
+      ),
+      IconButton(
+        tooltip: _showAdditionalToolbar ? 'بستن ابزارهای بیشتر' : 'ابزارهای بیشتر',
+        onPressed: () => setState(
+          () => _showAdditionalToolbar = !_showAdditionalToolbar,
+        ),
+        icon: Icon(
+          _showAdditionalToolbar
+              ? Icons.keyboard_arrow_down_rounded
+              : Icons.keyboard_arrow_up_rounded,
+          color: Colors.black,
         ),
       ),
     ];
