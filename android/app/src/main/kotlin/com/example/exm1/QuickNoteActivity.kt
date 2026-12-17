@@ -131,21 +131,33 @@ class QuickNoteActivity : Activity() {
                     onFinished()
                     return
                 }
-                if (matchingNotes.isEmpty()) {
-                    Toast.makeText(this, "عنوان انتخاب‌شده دیگر در دفترچه وجود ندارد. دوباره عنوان را انتخاب کن.", Toast.LENGTH_LONG).show()
-                    onFinished()
-                    return
-                }
-                val target = notes.getJSONObject(matchingNotes.single())
-                target.put(
-                    "body",
-                    appendEntryWithHorizontalRule(
-                        target.optString("body"),
-                        body,
-                        target.optJSONArray("images")
+                if (matchingNotes.size == 1) {
+                    val target = notes.getJSONObject(matchingNotes.single())
+                    target.put(
+                        "body",
+                        appendEntryWithHorizontalRule(
+                            target.optString("body"),
+                            body,
+                            target.optJSONArray("images")
+                        )
                     )
-                )
-                target.put("updated", now)
+                    target.put("updated", now)
+                } else {
+                    // A newly-created quick-note title may not have a note yet.
+                    // Create its first note only when content is actually saved.
+                    notes.put(JSONObject().apply {
+                        put("id", "quick_note_title_${java.util.UUID.randomUUID()}")
+                        put("title", targetTitle)
+                        put("body", body)
+                        put("updated", now)
+                        put("images", JSONArray())
+                        put("themeColor", -1184275)
+                        put("themeTextColor", -14474461)
+                        put("themeFontFamily", "sans-serif")
+                        put("folderId", JSONObject.NULL)
+                        put("audios", JSONArray())
+                    })
+                }
             } else if (widgetNote != null) {
                 val previousBody = widgetNote.optString("body")
                 widgetNote.put("body", appendEntry(previousBody, body))
@@ -190,38 +202,102 @@ class QuickNoteActivity : Activity() {
 
     private fun showPreviousTitlePicker() {
         val titles = loadPreviousTitles()
-        if (titles.isEmpty()) {
-            Toast.makeText(this, "هنوز عنوانی برای انتخاب وجود ندارد.", Toast.LENGTH_SHORT).show()
-            return
-        }
         val options = listOf("بدون انتخاب عنوان") + titles
         val currentIndex = selectedTitle?.let { options.indexOf(it) } ?: 0
         AlertDialog.Builder(this)
-            .setTitle("انتخاب عنوان قبلی")
+            .setTitle("انتخاب عنوان")
             .setSingleChoiceItems(options.toTypedArray(), currentIndex) { dialog, which ->
                 selectedTitle = if (which == 0) null else options[which]
-                titleSelector.text = selectedTitle?.let { "عنوان: $it" } ?: "انتخاب عنوان قبلی (اختیاری)"
+                titleSelector.text = selectedTitle?.let { "عنوان: $it" } ?: "انتخاب عنوان (اختیاری)"
                 dialog.dismiss()
             }
+            .setPositiveButton("＋ عنوان جدید") { _, _ -> showCreateTitleDialog() }
             .setNegativeButton("انصراف", null)
             .show()
     }
 
+    private fun showCreateTitleDialog() {
+        val titleInput = EditText(this).apply {
+            hint = "عنوان جدید را وارد کن"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setSingleLine(true)
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("ایجاد عنوان جدید")
+            .setView(titleInput)
+            .setPositiveButton("ثبت عنوان", null)
+            .setNegativeButton("انصراف", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val newTitle = titleInput.text.toString().trim()
+                if (newTitle.isEmpty()) {
+                    titleInput.error = "عنوان را وارد کن"
+                    return@setOnClickListener
+                }
+                val existing = loadPreviousTitles().firstOrNull {
+                    it.equals(newTitle, ignoreCase = true)
+                }
+                if (existing != null) {
+                    selectedTitle = existing
+                    titleSelector.text = "عنوان: $existing"
+                    Toast.makeText(this, "این عنوان از قبل وجود دارد و انتخاب شد.", Toast.LENGTH_SHORT).show()
+                    dialog.dismiss()
+                    return@setOnClickListener
+                }
+                try {
+                    val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                    val key = "flutter.quick_note_custom_titles"
+                    val stored = prefs.getString(key, null)
+                    val customTitles = if (stored.isNullOrBlank()) JSONArray() else JSONArray(stored)
+                    customTitles.put(newTitle)
+                    if (!prefs.edit().putString(key, customTitles.toString()).commit()) {
+                        throw IllegalStateException("ذخیره عنوان انجام نشد")
+                    }
+                    selectedTitle = newTitle
+                    titleSelector.text = "عنوان: $newTitle"
+                    Toast.makeText(this, "عنوان جدید ثبت و انتخاب شد.", Toast.LENGTH_SHORT).show()
+                    dialog.dismiss()
+                } catch (error: Exception) {
+                    Toast.makeText(
+                        this,
+                        "ثبت عنوان انجام نشد: ${error.message ?: "خطای ناشناخته"}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+        dialog.show()
+    }
+
     private fun loadPreviousTitles(): List<String> {
         val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-        val raw = prefs.getString("flutter.notebook_notes", null) ?: return emptyList()
-        return try {
-            val notes = JSONArray(raw)
-            (0 until notes.length())
-                .mapNotNull { notes.optJSONObject(it) }
-                .filter { it.optString("id") != "quick_note_widget_entries" }
-                .map { it.optString("title").trim() }
-                .filter { it.isNotEmpty() }
-                .distinct()
-                .sortedBy { it.lowercase(Locale.ROOT) }
+        val noteTitles = try {
+            val raw = prefs.getString("flutter.notebook_notes", null)
+            if (raw.isNullOrBlank()) emptyList() else {
+                val notes = JSONArray(raw)
+                (0 until notes.length())
+                    .mapNotNull { notes.optJSONObject(it) }
+                    .filter { it.optString("id") != "quick_note_widget_entries" }
+                    .map { it.optString("title").trim() }
+                    .filter { it.isNotEmpty() }
+            }
         } catch (_: Exception) {
             emptyList()
         }
+        val customTitles = try {
+            val raw = prefs.getString("flutter.quick_note_custom_titles", null)
+            if (raw.isNullOrBlank()) emptyList() else {
+                val titles = JSONArray(raw)
+                (0 until titles.length()).mapNotNull { titles.optString(it).trim().takeIf(String::isNotEmpty) }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+        return (noteTitles + customTitles)
+            .distinctBy { it.lowercase(Locale.ROOT) }
+            .sortedBy { it.lowercase(Locale.ROOT) }
     }
 
     /**
