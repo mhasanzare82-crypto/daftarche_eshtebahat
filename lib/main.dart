@@ -2795,15 +2795,26 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   }
 
   Widget _toolbarButtonSurface(Widget child) {
+    // Every toolbar action is anchored to the same fixed 48x48 hit area.
+    // The parent row may resize, but the button surface and its icon never
+    // inherit that changing width or alignment.
     return SizedBox(
       width: 48,
       height: 48,
-      child: Material(
-        color: Color(themeColor),
-        child: Center(
-          child: IconTheme.merge(
-            data: const IconThemeData(color: Colors.black),
-            child: child,
+      child: Center(
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Material(
+            color: Color(themeColor),
+            child: ClipRect(
+              child: Center(
+                child: IconTheme.merge(
+                  data: const IconThemeData(color: Colors.black, size: 24),
+                  child: child,
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -2977,6 +2988,9 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     final toolbarBackground = Color(themeColor);
     final buttonStyle = ButtonStyle(
       alignment: Alignment.center,
+      constraints: const WidgetStatePropertyAll(
+        BoxConstraints.tightFor(width: 48, height: 48),
+      ),
       backgroundColor: WidgetStatePropertyAll(toolbarBackground),
       foregroundColor: Color(themeTextColor) == Colors.transparent
           ? const WidgetStatePropertyAll(Colors.black)
