@@ -433,7 +433,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         notes[i] = Note(
           n.id, n.title, n.body, n.updated, List.of(n.images),
           n.themeColor, n.themeTextColor, n.themeFontFamily, id,
-          List.of(n.audios),
+          List.of(n.audios), n.backgroundImagePath,
         );
       }
     });
@@ -455,7 +455,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                 if (note.folderId == folderId) {
                   notes[i] = Note(note.id, note.title, note.body, note.updated,
                     List.of(note.images), note.themeColor, note.themeTextColor,
-                    note.themeFontFamily, null, List.of(note.audios));
+                    note.themeFontFamily, null, List.of(note.audios), note.backgroundImagePath);
                 }
               }
             }
@@ -761,7 +761,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         notes[i] = Note(
           note.id, note.title, note.body, DateTime.now(), List.of(note.images),
           note.themeColor, note.themeTextColor, note.themeFontFamily,
-          targetFolderId, List.of(note.audios),
+          targetFolderId, List.of(note.audios), note.backgroundImagePath,
         );
       }
       _selectedNoteIds.clear();
@@ -928,7 +928,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         notes[i] = Note(
           note.id, note.title, note.body, DateTime.now(), List.of(note.images),
           chosenTheme.backgroundColor, chosenTheme.textColor, chosenTheme.fontFamily,
-          note.folderId, List.of(note.audios),
+          note.folderId, List.of(note.audios), note.backgroundImagePath,
         );
         noteBackgroundColors.remove(note.id);
         if (featuredNote?.id == note.id) featuredNote = notes[i];
@@ -1327,7 +1327,8 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         }
         return Note(n.id, n.title, body, n.updated,
           n.images.map((path) => restoredPaths[path] ?? path).toList(),
-          n.themeColor, n.themeTextColor, n.themeFontFamily, n.folderId);
+          n.themeColor, n.themeTextColor, n.themeFontFamily, n.folderId, n.audios,
+          n.backgroundImagePath == null ? null : (restoredPaths[n.backgroundImagePath] ?? n.backgroundImagePath));
       }).toList();
       setState(() {
         notes..clear()..addAll(restoredNotes);
@@ -1474,6 +1475,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         selectedTheme.fontFamily,
         current.folderId,
         List<String>.of(current.audios),
+        current.backgroundImagePath,
       );
       noteBackgroundColors.remove(current.id);
       if (featuredNote?.id == current.id) featuredNote = notes[index];
@@ -2405,6 +2407,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
         target.themeFontFamily,
         target.folderId,
         allAudios,
+        target.backgroundImagePath,
       );
     }
 
@@ -2418,7 +2421,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     }
     return Note(
       draftId, title.text.trim(), marker + jsonEncode(delta), DateTime.now(), imagePaths,
-      widget.note?.themeColor ?? themeColor, themeTextColor, themeFontFamily, folderId, List.of(audioPaths),
+      widget.note?.themeColor ?? themeColor, themeTextColor, themeFontFamily, folderId, List.of(audioPaths), backgroundImagePath,
     );
   }
 
