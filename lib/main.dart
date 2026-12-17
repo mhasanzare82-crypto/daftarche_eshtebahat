@@ -2799,7 +2799,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       width: 48,
       height: 48,
       child: Material(
-        color: Color(themeTextColor),
+        color: Color(themeColor),
         child: Center(
           child: IconTheme.merge(
             data: const IconThemeData(color: Colors.black),
@@ -2973,13 +2973,16 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   }
 
   Widget _buildEditorToolbar() {
-    final toolbarBackground = Color(themeTextColor);
+    // Match the note's background theme exactly, not its text color.
+    final toolbarBackground = Color(themeColor);
     final buttonStyle = ButtonStyle(
       // Keep every toolbar icon anchored to the exact center of its 48px cell.
       // Pressing a control must not animate, scale, or visually displace its icon.
       alignment: Alignment.center,
       backgroundColor: WidgetStatePropertyAll(toolbarBackground),
-      foregroundColor: const WidgetStatePropertyAll(Colors.black),
+      foregroundColor: Color(themeTextColor) == Colors.transparent
+          ? const WidgetStatePropertyAll(Colors.black)
+          : WidgetStatePropertyAll(Color(themeTextColor)),
       overlayColor: const WidgetStatePropertyAll(Colors.transparent),
       minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
       maximumSize: const WidgetStatePropertyAll(Size(48, 48)),
@@ -2994,7 +2997,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       ),
     );
     final toolbarTheme = Theme.of(context).copyWith(
-      iconTheme: const IconThemeData(color: Colors.black),
+      iconTheme: IconThemeData(color: Color(themeTextColor)),
       iconButtonTheme: IconButtonThemeData(style: buttonStyle),
       popupMenuTheme: PopupMenuThemeData(color: toolbarBackground),
     );
@@ -3085,21 +3088,21 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   Widget build(BuildContext context) => Directionality(
     textDirection: TextDirection.rtl,
     child: Scaffold(
+      resizeToAvoidBottomInset: true,
       appBar: AppBar(actions: [
-        PopupMenuButton<String>(
+        IconButton(
           tooltip: 'گزینه‌های یادداشت',
-          onSelected: (value) {
+          icon: const Icon(Icons.more_vert),
+          onPressed: () {
             final draft = _buildNote();
-            if (draft != null && value == 'note_menu') widget.onShowNoteMenu(draft, save);
+            if (draft != null) widget.onShowNoteMenu(draft, save);
           },
-          itemBuilder: (_) => const [PopupMenuItem(value: 'note_menu', child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.more_vert), title: Text('مدیریت یادداشت')))],
         ),
         if (widget.searchQuery != null && _searchPositions.isNotEmpty) ...[
           IconButton(tooltip: 'نتیجه قبلی', onPressed: _searchPositionIndex > 0 ? () => _moveSearchOccurrence(-1) : null, icon: const Icon(Icons.keyboard_arrow_up)),
           Center(child: Text('${_searchPositionIndex + 1} / ${_searchPositions.length}')),
           IconButton(tooltip: 'نتیجه بعدی', onPressed: _searchPositionIndex < _searchPositions.length - 1 ? () => _moveSearchOccurrence(1) : null, icon: const Icon(Icons.keyboard_arrow_down)),
         ],
-        IconButton(onPressed: save, tooltip: 'ذخیره', icon: const Icon(Icons.save_rounded)),
       ]),
       backgroundColor: Colors.transparent,
       body: Container(
@@ -3191,12 +3194,20 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                 ],
               ),
             ),
-          if (MediaQuery.viewInsetsOf(context).bottom > 0) ...[
-            const Divider(height: 1),
-            _buildEditorToolbar(),
-          ],
         ]),
       ),
+      bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
+          ? SafeArea(
+              top: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Divider(height: 1),
+                  _buildEditorToolbar(),
+                ],
+              ),
+            )
+          : null,
     ),
   );
 }
