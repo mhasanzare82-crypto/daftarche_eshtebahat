@@ -433,7 +433,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         notes[i] = Note(
           n.id, n.title, n.body, n.updated, List.of(n.images),
           n.themeColor, n.themeTextColor, n.themeFontFamily, id,
-          List.of(n.audios),
+          List.of(n.audios), n.backgroundImagePath,
         );
       }
     });
@@ -455,7 +455,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                 if (note.folderId == folderId) {
                   notes[i] = Note(note.id, note.title, note.body, note.updated,
                     List.of(note.images), note.themeColor, note.themeTextColor,
-                    note.themeFontFamily, null, List.of(note.audios));
+                    note.themeFontFamily, null, List.of(note.audios), note.backgroundImagePath);
                 }
               }
             }
@@ -761,7 +761,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         notes[i] = Note(
           note.id, note.title, note.body, DateTime.now(), List.of(note.images),
           note.themeColor, note.themeTextColor, note.themeFontFamily,
-          targetFolderId, List.of(note.audios),
+          targetFolderId, List.of(note.audios), note.backgroundImagePath,
         );
       }
       _selectedNoteIds.clear();
@@ -853,6 +853,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
           theme.fontFamily,
           note.folderId,
           List<String>.of(note.audios),
+          note.backgroundImagePath,
         );
         noteBackgroundColors[note.id] = theme.backgroundColor;
         if (featuredNote?.id == note.id) featuredNote = notes[i];
@@ -928,7 +929,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         notes[i] = Note(
           note.id, note.title, note.body, DateTime.now(), List.of(note.images),
           chosenTheme.backgroundColor, chosenTheme.textColor, chosenTheme.fontFamily,
-          note.folderId, List.of(note.audios),
+          note.folderId, List.of(note.audios), note.backgroundImagePath,
         );
         noteBackgroundColors.remove(note.id);
         if (featuredNote?.id == note.id) featuredNote = notes[i];
@@ -1244,7 +1245,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     try {
       final imageData = <String, String>{};
       for (final note in notes) {
-        final paths = <String>{...note.images, ..._decodeNoteBlocks(note.body)
+        final paths = <String>{...note.images, if (note.backgroundImagePath != null) note.backgroundImagePath!, ..._decodeNoteBlocks(note.body)
             .where((b) => b['type'] == 'image').map((b) => b['path'] as String),
           if (note.body.startsWith(_quillNoteMarker)) ...((jsonDecode(note.body.substring(_quillNoteMarker.length)) as List)
             .whereType<Map>().map((op) => op['insert']).whereType<Map>()
@@ -1327,7 +1328,8 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         }
         return Note(n.id, n.title, body, n.updated,
           n.images.map((path) => restoredPaths[path] ?? path).toList(),
-          n.themeColor, n.themeTextColor, n.themeFontFamily, n.folderId);
+          n.themeColor, n.themeTextColor, n.themeFontFamily, n.folderId, n.audios,
+          n.backgroundImagePath == null ? null : (restoredPaths[n.backgroundImagePath] ?? n.backgroundImagePath));
       }).toList();
       setState(() {
         notes..clear()..addAll(restoredNotes);
@@ -1474,6 +1476,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         selectedTheme.fontFamily,
         current.folderId,
         List<String>.of(current.audios),
+        current.backgroundImagePath,
       );
       noteBackgroundColors.remove(current.id);
       if (featuredNote?.id == current.id) featuredNote = notes[index];
@@ -1715,7 +1718,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
             final query = search.text.trim();
             final matchingLines = query.isEmpty ? <String>[] : _matchingLines(n, query);
             final selected = _selectedNoteIds.contains(n.id);
-            return Card(elevation:selected?2:0,color:selected?Theme.of(context).colorScheme.primaryContainer:Color(backgroundColor),child:InkWell(onLongPress:()=>_toggleNoteSelection(n),onTap:()=>_selectionMode?_toggleNoteSelection(n):edit(note: n, searchQuery: query.isEmpty ? null : query),child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            return Card(elevation:selected?2:0,color:Colors.transparent,clipBehavior:Clip.antiAlias,child:Ink(decoration:BoxDecoration(color:selected?Theme.of(context).colorScheme.primaryContainer:n.backgroundImagePath==null?Color(backgroundColor):null,image:n.backgroundImagePath!=null&&File(n.backgroundImagePath!).existsSync()?DecorationImage(image:FileImage(File(n.backgroundImagePath!)),fit:BoxFit.cover,colorFilter:ColorFilter.mode(Colors.black.withValues(alpha:.12),BlendMode.darken)):null),child:InkWell(onLongPress:()=>_toggleNoteSelection(n),onTap:()=>_selectionMode?_toggleNoteSelection(n):edit(note: n, searchQuery: query.isEmpty ? null : query),child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Row(children:[if(_selectionMode)Checkbox(value:selected,onChanged:(_)=>_toggleNoteSelection(n)),if(pinnedNoteIds.contains(n.id))const Padding(padding:EdgeInsets.only(left:6),child:Icon(Icons.push_pin_rounded,size:17)),Expanded(child:Text(n.title.isEmpty?'بدون عنوان':n.title,style:TextStyle(fontWeight:FontWeight.bold,fontSize:16,color:Color(n.themeTextColor),fontFamily:appInterfaceFontFamily.value))),if(!_selectionMode)IconButton(tooltip:'گزینه‌های یادداشت',onPressed:()=>showNoteMenu(n),icon:const Icon(Icons.more_vert))]),
               if(query.isNotEmpty && matchingLines.isNotEmpty) ...matchingLines.take(6).map((line)=>Padding(padding:const EdgeInsets.only(top:6),child:_searchHighlightedText(line,query,textColor:Color(n.themeTextColor),fontFamily:appInterfaceFontFamily.value))),
               if(query.isNotEmpty && matchingLines.isEmpty && n.title.toLowerCase().contains(query.toLowerCase()))_searchHighlightedText('عنوان: ${n.title}',query,textColor:Color(n.themeTextColor),fontFamily:appInterfaceFontFamily.value),
@@ -1771,7 +1774,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                 ),
               ),
               const SizedBox(height:8),Text(date(n.updated),style:TextStyle(fontSize:11,color:Color(n.themeTextColor).withValues(alpha: .65),fontFamily:appInterfaceFontFamily.value)),
-            ]))));
+            ])))));
           })),
       ])),
     ));
@@ -1974,6 +1977,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   late int themeColor, themeTextColor;
   late String themeFontFamily;
   String? folderId;
+  String? backgroundImagePath;
   static const marker = '__quill_note_v1__';
   static const builtInToolbarFonts = ['sans-serif', 'Estedad'];
   Map<String, String> get toolbarFontFamilies => {
@@ -2061,6 +2065,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     themeTextColor = widget.note?.themeTextColor ?? widget.initialTheme.textColor;
     themeFontFamily = widget.note?.themeFontFamily ?? widget.initialTheme.fontFamily;
     folderId = widget.note?.folderId ?? widget.initialFolderId;
+    backgroundImagePath = widget.note?.backgroundImagePath;
     audioPaths.addAll(widget.note?.audios ?? const []);
   }
 
@@ -2125,6 +2130,23 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
             ),
           ),
           actions: [
+            TextButton.icon(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                selectBackgroundImage();
+              },
+              icon: const Icon(Icons.image_outlined),
+              label: const Text('انتخاب تصویر پس‌زمینه'),
+            ),
+            if (backgroundImagePath != null)
+              TextButton.icon(
+                onPressed: () {
+                  Navigator.pop(dialogContext);
+                  removeBackgroundImage();
+                },
+                icon: const Icon(Icons.hide_image_outlined),
+                label: const Text('حذف تصویر پس‌زمینه'),
+              ),
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
               child: const Text('انصراف'),
@@ -2139,6 +2161,38 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       themeTextColor = selected.textColor;
       themeFontFamily = selected.fontFamily;
     });
+  }
+
+  Future<void> selectBackgroundImage() async {
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 92,
+      );
+      if (picked == null) return;
+      final dir = await getApplicationDocumentsDirectory();
+      final folder = Directory('${dir.path}/notebook_backgrounds');
+      if (!await folder.exists()) await folder.create(recursive: true);
+      final ext = picked.path.contains('.')
+          ? picked.path.substring(picked.path.lastIndexOf('.'))
+          : '.jpg';
+      final savedPath = '${folder.path}/background_${DateTime.now().microsecondsSinceEpoch}$ext';
+      await File(picked.path).copy(savedPath);
+      if (!mounted) return;
+      setState(() => backgroundImagePath = savedPath);
+      _scheduleAutoSave();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('انتخاب تصویر پس‌زمینه ناموفق بود: $error')),
+        );
+      }
+    }
+  }
+
+  void removeBackgroundImage() {
+    setState(() => backgroundImagePath = null);
+    _scheduleAutoSave();
   }
 
   Future<void> addImage() async {
@@ -2405,10 +2459,11 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
         target.themeFontFamily,
         target.folderId,
         allAudios,
+        target.backgroundImagePath,
       );
     }
 
-    if (widget.note == null && title.text.trim().isEmpty && plain.isEmpty && !hasContent && audioPaths.isEmpty) return null;
+    if (widget.note == null && title.text.trim().isEmpty && plain.isEmpty && !hasContent && audioPaths.isEmpty && backgroundImagePath == null) return null;
     final imagePaths = <String>[];
     for (final op in delta) {
       if (op['insert'] is Map) {
@@ -2418,7 +2473,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     }
     return Note(
       draftId, title.text.trim(), marker + jsonEncode(delta), DateTime.now(), imagePaths,
-      widget.note?.themeColor ?? themeColor, themeTextColor, themeFontFamily, folderId, List.of(audioPaths),
+      widget.note?.themeColor ?? themeColor, themeTextColor, themeFontFamily, folderId, List.of(audioPaths), backgroundImagePath,
     );
   }
 
@@ -2813,8 +2868,22 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
         ],
         IconButton(onPressed: save, tooltip: 'ذخیره', icon: const Icon(Icons.save_rounded)),
       ]),
-      backgroundColor: Color(themeColor),
-      body: Column(children: [
+      backgroundColor: Colors.transparent,
+      body: Container(
+        decoration: BoxDecoration(
+          color: Color(themeColor),
+          image: backgroundImagePath != null && File(backgroundImagePath!).existsSync()
+              ? DecorationImage(
+                  image: FileImage(File(backgroundImagePath!)),
+                  fit: BoxFit.cover,
+                  colorFilter: ColorFilter.mode(
+                    Colors.black.withValues(alpha: 0.12),
+                    BlendMode.darken,
+                  ),
+                )
+              : null,
+        ),
+        child: Column(children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(children: [
@@ -2891,6 +2960,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
             ),
         ]),
       ),
+    ),
   );
 }
 
