@@ -185,6 +185,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   final Set<String> _selectedNoteIds = <String>{};
   Timer? _noteHoldTimer;
   String? _revealedNoteMenuId;
+  bool _noteHoldTriggered = false;
   bool get _selectionMode => _selectedNoteIds.isNotEmpty;
   List<Note> get _selectedNotes => filtered.where((note) => _selectedNoteIds.contains(note.id)).toList();
   final textColorPalette=<int>[];
@@ -660,8 +661,10 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   }
   void _startNoteHold(Note note) {
     _noteHoldTimer?.cancel();
+    _noteHoldTriggered = false;
     _noteHoldTimer = Timer(const Duration(seconds: 1), () {
       if (!mounted || _selectionMode) return;
+      _noteHoldTriggered = true;
       setState(() => _revealedNoteMenuId = note.id);
     });
   }
@@ -1803,6 +1806,13 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                   child: InkWell(
                     onTap: () {
                       _cancelNoteHold();
+                      // A completed long-press reveals the overflow menu;
+                      // consume the following InkWell tap instead of opening
+                      // the note. A fresh pointer-down resets this flag.
+                      if (_noteHoldTriggered) {
+                        _noteHoldTriggered = false;
+                        return;
+                      }
                       if (_selectionMode) {
                         _toggleNoteSelection(n);
                       } else {
