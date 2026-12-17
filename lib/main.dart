@@ -25,6 +25,16 @@ import 'screens/theme_dialogs.dart';
 const String _quillNoteMarker = '__quill_note_v1__';
 const String _legacyRichNoteMarker = '__rich_note_v1__';
 
+/// Prevents horizontal drag gestures from moving/scrolling toolbar controls.
+/// Taps remain enabled; only drag-to-scroll is disabled within toolbar buttons.
+class _NoDragToolbarScrollBehavior extends MaterialScrollBehavior {
+  const _NoDragToolbarScrollBehavior();
+
+  @override
+  Set<ui.PointerDeviceKind> get dragDevices => const <ui.PointerDeviceKind>{};
+}
+
+
 List<Map<String, dynamic>> _decodeNoteBlocks(String body) {
   final value = body.startsWith(_legacyRichNoteMarker)
       ? body.substring(_legacyRichNoteMarker.length)
@@ -2809,9 +2819,12 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
             color: Color(themeColor),
             child: ClipRect(
               child: Center(
-                child: IconTheme.merge(
-                  data: const IconThemeData(color: Colors.black, size: 24),
-                  child: child,
+                child: ScrollConfiguration(
+                  behavior: const _NoDragToolbarScrollBehavior(),
+                  child: IconTheme.merge(
+                    data: const IconThemeData(color: Colors.black, size: 24),
+                    child: child,
+                  ),
                 ),
               ),
             ),
