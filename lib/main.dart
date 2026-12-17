@@ -1647,7 +1647,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          _notePlainText(featuredNote!.body).split(RegExp(r'[\\r\\n]')).first.trim(),
+                          _notePlainText(featuredNote!.body).split(RegExp(r'[\r\n]')).first.trim(),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 13, height: 1.2, color: foreground.withValues(alpha: .82), fontFamily: appInterfaceFontFamily.value),
@@ -1739,7 +1739,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
             final matchingLines = query.isEmpty ? <String>[] : _matchingLines(n, query);
             final selected = _selectedNoteIds.contains(n.id);
             final plainNoteText = _notePlainText(n.body).trim();
-            final firstNoteLine = plainNoteText.split(RegExp(r'[\\r\\n]')).first.trim();
+            final firstNoteLine = plainNoteText.split(RegExp(r'[\r\n]')).first.trim();
             final menuVisible = _revealedNoteMenuId == n.id && !_selectionMode;
             return Card(
               elevation: selected ? 2 : 0,
