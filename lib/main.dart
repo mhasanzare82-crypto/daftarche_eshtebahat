@@ -2998,36 +2998,6 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildUndoButton() {
-    return _toolbarButtonSurface(
-      IconButton(
-        tooltip: 'بازگشت',
-        onPressed: controller.undo,
-        icon: const Icon(Icons.undo_rounded, color: Colors.black),
-      ),
-    );
-  }
-
-  Widget _buildRedoButton() {
-    return _toolbarButtonSurface(
-      IconButton(
-        tooltip: 'انجام دوباره',
-        onPressed: controller.redo,
-        icon: const Icon(Icons.redo_rounded, color: Colors.black),
-      ),
-    );
-  }
-
-  Widget _buildAddImageButton() {
-    return _toolbarButtonSurface(
-      IconButton(
-        tooltip: 'افزودن تصویر',
-        onPressed: addImage,
-        icon: const Icon(Icons.add_photo_alternate_rounded, color: Colors.black),
-      ),
-    );
-  }
-
   Widget _buildEditorToolbar() {
     // Both toolbar rows use the note's background theme.
     final toolbarBackground = Color(themeColor);
