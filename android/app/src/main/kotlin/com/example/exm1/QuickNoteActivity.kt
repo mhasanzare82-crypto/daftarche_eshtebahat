@@ -42,7 +42,7 @@ class QuickNoteActivity : Activity() {
         }, LinearLayout.LayoutParams(-1, -2))
 
         titleSelector = Button(this).apply {
-            text = "انتخاب عنوان قبلی (اختیاری)"
+            text = "انتخاب یا ایجاد عنوان (اختیاری)"
             isAllCaps = false
             setOnClickListener { showPreviousTitlePicker() }
         }
@@ -208,7 +208,7 @@ class QuickNoteActivity : Activity() {
             .setTitle("انتخاب عنوان")
             .setSingleChoiceItems(options.toTypedArray(), currentIndex) { dialog, which ->
                 selectedTitle = if (which == 0) null else options[which]
-                titleSelector.text = selectedTitle?.let { "عنوان: $it" } ?: "انتخاب عنوان (اختیاری)"
+                titleSelector.text = selectedTitle?.let { "عنوان: $it" } ?: "انتخاب یا ایجاد عنوان (اختیاری)"
                 dialog.dismiss()
             }
             .setPositiveButton("＋ عنوان جدید") { _, _ -> showCreateTitleDialog() }
