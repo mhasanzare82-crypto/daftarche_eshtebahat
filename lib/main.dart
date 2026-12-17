@@ -2835,26 +2835,58 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   }
 
   Widget _buildToolbarControl(String tool) {
+    // Keep Quill's own color-picker implementation (including its full
+    // palette and selection-formatting behavior), but mount it directly in
+    // our fixed 48x48 slot instead of embedding a whole QuillSimpleToolbar.
+    if (tool == 'color' || tool == 'backgroundColor') {
+      return _toolbarButtonSurface(
+        quill.QuillToolbarColorButton(
+          controller: controller,
+          isBackground: tool == 'backgroundColor',
+          options: quill.QuillToolbarColorButtonOptions(
+            iconData: tool == 'color'
+                ? Icons.format_color_text_rounded
+                : Icons.format_color_fill_rounded,
+            tooltip: tool == 'color' ? 'رنگ متن' : 'رنگ پس‌زمینه متن',
+          ),
+        ),
+      );
+    }
+
+    // Alignment actions use plain fixed-size IconButtons. The formatting
+    // attributes and selected-text behavior remain the same as before.
+    final alignmentButtons = <String, Widget>{
+      'alignRight': IconButton(
+        tooltip: 'راست‌چین',
+        onPressed: () => controller.formatSelection(
+          quill.Attribute.fromKeyValue('align', 'right'),
+        ),
+        icon: const Icon(Icons.format_align_right_rounded, color: Colors.black),
+      ),
+      'alignCenter': IconButton(
+        tooltip: 'وسط‌چین',
+        onPressed: () => controller.formatSelection(
+          quill.Attribute.fromKeyValue('align', 'center'),
+        ),
+        icon: const Icon(Icons.format_align_center_rounded, color: Colors.black),
+      ),
+      'alignLeft': IconButton(
+        tooltip: 'چپ‌چین',
+        onPressed: () => controller.formatSelection(
+          quill.Attribute.fromKeyValue('align', 'left'),
+        ),
+        icon: const Icon(Icons.format_align_left_rounded, color: Colors.black),
+      ),
+    };
+    if (alignmentButtons.containsKey(tool)) {
+      return _toolbarButtonSurface(alignmentButtons[tool]!);
+    }
+
     final customOptions = <String, quill.QuillToolbarCustomButtonOptions>{
       'pageMargin': quill.QuillToolbarCustomButtonOptions(
         icon: const Icon(Icons.padding_rounded, color: Colors.black),
         tooltip: 'فاصله از حاشیه صفحه',
         onPressed: _showPageMarginSettings,
-      ),
-      'alignRight': quill.QuillToolbarCustomButtonOptions(
-        icon: const Icon(Icons.format_align_right_rounded, color: Colors.black),
-        tooltip: 'راست‌چین',
-        onPressed: () => controller.formatSelection(quill.Attribute.fromKeyValue('align', 'right')),
-      ),
-      'alignCenter': quill.QuillToolbarCustomButtonOptions(
-        icon: const Icon(Icons.format_align_center_rounded, color: Colors.black),
-        tooltip: 'وسط‌چین',
-        onPressed: () => controller.formatSelection(quill.Attribute.fromKeyValue('align', 'center')),
-      ),
-      'alignLeft': quill.QuillToolbarCustomButtonOptions(
-        icon: const Icon(Icons.format_align_left_rounded, color: Colors.black),
-        tooltip: 'چپ‌چین',
-        onPressed: () => controller.formatSelection(quill.Attribute.fromKeyValue('align', 'left')),
       ),
       'horizontalRule': quill.QuillToolbarCustomButtonOptions(
         icon: const Icon(Icons.horizontal_rule_rounded, color: Colors.black),
@@ -2890,8 +2922,8 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
           showLineHeightButton: false,
           showStrikeThrough: false,
           showInlineCode: false,
-          showColorButton: tool == 'color',
-          showBackgroundColorButton: tool == 'backgroundColor',
+          showColorButton: false,
+          showBackgroundColorButton: false,
           showClearFormat: false,
           showAlignmentButtons: false,
           showLeftAlignment: false,
