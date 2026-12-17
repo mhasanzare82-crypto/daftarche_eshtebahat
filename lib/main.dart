@@ -3070,11 +3070,13 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
               width: double.infinity,
               child: Row(
                 textDirection: TextDirection.rtl,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (final control in primaryControls)
                     Expanded(
-                      flex: 1,
-                      child: Center(child: control),
+                      child: SizedBox.expand(
+                        child: Center(child: control),
+                      ),
                     ),
                 ],
               ),
@@ -3246,10 +3248,13 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
           ? Material(
               color: Color(themeColor),
-              child: SafeArea(
-                top: false,
-                bottom: false,
-                child: _buildEditorToolbar(),
+              child: SizedBox(
+                width: double.infinity,
+                child: SafeArea(
+                  top: false,
+                  bottom: false,
+                  child: _buildEditorToolbar(),
+                ),
               ),
             )
           : null,
