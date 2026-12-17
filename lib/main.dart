@@ -2695,12 +2695,20 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   Widget _buildEditorToolbar() {
     final toolbarBackground = Color(themeColor);
     final buttonStyle = ButtonStyle(
+      // Keep every toolbar icon anchored to the exact center of its 48px cell.
+      // Pressing a control must not animate, scale, or visually displace its icon.
+      alignment: Alignment.center,
       backgroundColor: WidgetStatePropertyAll(toolbarBackground),
       foregroundColor: const WidgetStatePropertyAll(Colors.black),
-      overlayColor: WidgetStatePropertyAll(Colors.black.withValues(alpha: 0.08)),
+      overlayColor: const WidgetStatePropertyAll(Colors.transparent),
       minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
       maximumSize: const WidgetStatePropertyAll(Size(48, 48)),
+      fixedSize: const WidgetStatePropertyAll(Size(48, 48)),
       padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+      visualDensity: VisualDensity.standard,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      splashFactory: NoSplash.splashFactory,
+      animationDuration: Duration.zero,
       shape: WidgetStatePropertyAll(
         RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
