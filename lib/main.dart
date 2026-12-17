@@ -2163,6 +2163,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     });
   }
 
+  // Copy gallery images into app storage so each note keeps a durable background.
   Future<void> selectBackgroundImage() async {
     try {
       final picked = await ImagePicker().pickImage(
