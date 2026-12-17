@@ -129,7 +129,7 @@ class NotebookRepository {
 
   Future<double> loadEditorLineSpacing() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getDouble(_editorLineSpacingKey) ?? 1.0;
+    return prefs.getDouble(_editorLineSpacingKey) ?? 2.0;
   }
 
   Future<void> saveEditorLineSpacing(double value) async {
