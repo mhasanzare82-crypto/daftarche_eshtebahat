@@ -2730,7 +2730,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
               dragStartBehavior: DragStartBehavior.down,
               padding: const EdgeInsets.symmetric(horizontal: 4),
               children: [
-              // Keep the horizontal-rule control at the far right, before Undo.
+              // Place the horizontal-rule control immediately before Undo.
               _buildToolbarControl('horizontalRule'),
               _buildUndoButton(),
               _buildRedoButton(),
