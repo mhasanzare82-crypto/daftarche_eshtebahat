@@ -1244,7 +1244,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     try {
       final imageData = <String, String>{};
       for (final note in notes) {
-        final paths = <String>{...note.images, ..._decodeNoteBlocks(note.body)
+        final paths = <String>{...note.images, if (note.backgroundImagePath != null) note.backgroundImagePath!, ..._decodeNoteBlocks(note.body)
             .where((b) => b['type'] == 'image').map((b) => b['path'] as String),
           if (note.body.startsWith(_quillNoteMarker)) ...((jsonDecode(note.body.substring(_quillNoteMarker.length)) as List)
             .whereType<Map>().map((op) => op['insert']).whereType<Map>()
@@ -1976,6 +1976,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   late int themeColor, themeTextColor;
   late String themeFontFamily;
   String? folderId;
+  String? backgroundImagePath;
   static const marker = '__quill_note_v1__';
   static const builtInToolbarFonts = ['sans-serif', 'Estedad'];
   Map<String, String> get toolbarFontFamilies => {
@@ -2063,6 +2064,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     themeTextColor = widget.note?.themeTextColor ?? widget.initialTheme.textColor;
     themeFontFamily = widget.note?.themeFontFamily ?? widget.initialTheme.fontFamily;
     folderId = widget.note?.folderId ?? widget.initialFolderId;
+    backgroundImagePath = widget.note?.backgroundImagePath;
     audioPaths.addAll(widget.note?.audios ?? const []);
   }
 
@@ -2127,6 +2129,23 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
             ),
           ),
           actions: [
+            TextButton.icon(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                selectBackgroundImage();
+              },
+              icon: const Icon(Icons.image_outlined),
+              label: const Text('انتخاب تصویر پس‌زمینه'),
+            ),
+            if (backgroundImagePath != null)
+              TextButton.icon(
+                onPressed: () {
+                  Navigator.pop(dialogContext);
+                  removeBackgroundImage();
+                },
+                icon: const Icon(Icons.hide_image_outlined),
+                label: const Text('حذف تصویر پس‌زمینه'),
+              ),
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
               child: const Text('انصراف'),
@@ -2141,6 +2160,38 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       themeTextColor = selected.textColor;
       themeFontFamily = selected.fontFamily;
     });
+  }
+
+  Future<void> selectBackgroundImage() async {
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 92,
+      );
+      if (picked == null) return;
+      final dir = await getApplicationDocumentsDirectory();
+      final folder = Directory('${dir.path}/notebook_backgrounds');
+      if (!await folder.exists()) await folder.create(recursive: true);
+      final ext = picked.path.contains('.')
+          ? picked.path.substring(picked.path.lastIndexOf('.'))
+          : '.jpg';
+      final savedPath = '${folder.path}/background_${DateTime.now().microsecondsSinceEpoch}$ext';
+      await File(picked.path).copy(savedPath);
+      if (!mounted) return;
+      setState(() => backgroundImagePath = savedPath);
+      _scheduleAutoSave();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('انتخاب تصویر پس‌زمینه ناموفق بود: $error')),
+        );
+      }
+    }
+  }
+
+  void removeBackgroundImage() {
+    setState(() => backgroundImagePath = null);
+    _scheduleAutoSave();
   }
 
   Future<void> addImage() async {
@@ -2411,7 +2462,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       );
     }
 
-    if (widget.note == null && title.text.trim().isEmpty && plain.isEmpty && !hasContent && audioPaths.isEmpty) return null;
+    if (widget.note == null && title.text.trim().isEmpty && plain.isEmpty && !hasContent && audioPaths.isEmpty && backgroundImagePath == null) return null;
     final imagePaths = <String>[];
     for (final op in delta) {
       if (op['insert'] is Map) {
@@ -2808,8 +2859,22 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
         ],
         IconButton(onPressed: save, tooltip: 'ذخیره', icon: const Icon(Icons.save_rounded)),
       ]),
-      backgroundColor: Color(themeColor),
-      body: Column(children: [
+      backgroundColor: Colors.transparent,
+      body: Container(
+        decoration: BoxDecoration(
+          color: Color(themeColor),
+          image: backgroundImagePath != null && File(backgroundImagePath!).existsSync()
+              ? DecorationImage(
+                  image: FileImage(File(backgroundImagePath!)),
+                  fit: BoxFit.cover,
+                  colorFilter: ColorFilter.mode(
+                    Colors.black.withValues(alpha: 0.12),
+                    BlendMode.darken,
+                  ),
+                )
+              : null,
+        ),
+        child: Column(children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(children: [
@@ -2886,6 +2951,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
             ),
         ]),
       ),
+    ),
   );
 }
 
