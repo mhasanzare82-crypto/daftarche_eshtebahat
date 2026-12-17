@@ -3115,8 +3115,6 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
               ),
             ),
           ),
-          if (MediaQuery.viewInsetsOf(context).bottom > 0) _buildEditorToolbar(),
-          if (MediaQuery.viewInsetsOf(context).bottom > 0) const Divider(height: 1),
           const Divider(height: 1),
           if (audioPaths.isNotEmpty)
             SizedBox(
@@ -3148,6 +3146,10 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                 ],
               ),
             ),
+          if (MediaQuery.viewInsetsOf(context).bottom > 0) ...[
+            const Divider(height: 1),
+            _buildEditorToolbar(),
+          ],
         ]),
       ),
     ),
