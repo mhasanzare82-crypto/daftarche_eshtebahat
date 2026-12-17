@@ -853,6 +853,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
           theme.fontFamily,
           note.folderId,
           List<String>.of(note.audios),
+          note.backgroundImagePath,
         );
         noteBackgroundColors[note.id] = theme.backgroundColor;
         if (featuredNote?.id == note.id) featuredNote = notes[i];
