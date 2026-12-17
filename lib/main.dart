@@ -476,18 +476,22 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   }
 
   Future<void> manageThemes() async {
-    final result=await showDialog<ThemeManagerResult>(context:context,builder:(context)=>ThemeManagerDialog(
-      initialThemes:List.of(themes),
-      customFonts:customFonts.keys.toList(),
-      initialRandomThemeNames:randomThemeNames.toList(),
-      initialTextColorPalette:List<int>.of(textColorPalette),
-      initialAppFontFamily:appInterfaceFontFamily.value,
-      initialAppThemeName:appThemeName.value,
-      onAddCustomFont:() async {
-        await addCustomFont();
-        return customFonts.keys.toList();
-      },
-    ));
+    final result=await Navigator.of(context).push<ThemeManagerResult>(
+      MaterialPageRoute(
+        builder:(context)=>ThemeManagerPage(
+          initialThemes:List.of(themes),
+          customFonts:customFonts.keys.toList(),
+          initialRandomThemeNames:randomThemeNames.toList(),
+          initialTextColorPalette:List<int>.of(textColorPalette),
+          initialAppFontFamily:appInterfaceFontFamily.value,
+          initialAppThemeName:appThemeName.value,
+          onAddCustomFont:() async {
+            await addCustomFont();
+            return customFonts.keys.toList();
+          },
+        ),
+      ),
+    );
     if(result!=null){
       setState((){
         themes..clear()..addAll(result.themes);
