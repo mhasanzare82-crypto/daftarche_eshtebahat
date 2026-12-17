@@ -2155,6 +2155,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   List<int> _searchPositions = [];
   int _searchPositionIndex = 0;
   Note? _appendTarget;
+  bool _showAdditionalToolbar = false;
   double editorLineSpacing = 2.0;
   double editorPageMargin = 14.0;
   static const List<String> defaultToolbarOrder = [
@@ -2973,11 +2974,9 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   }
 
   Widget _buildEditorToolbar() {
-    // Match the note's background theme exactly, not its text color.
+    // Both toolbar rows use the note's background theme.
     final toolbarBackground = Color(themeColor);
     final buttonStyle = ButtonStyle(
-      // Keep every toolbar icon anchored to the exact center of its 48px cell.
-      // Pressing a control must not animate, scale, or visually displace its icon.
       alignment: Alignment.center,
       backgroundColor: WidgetStatePropertyAll(toolbarBackground),
       foregroundColor: Color(themeTextColor) == Colors.transparent
@@ -3002,38 +3001,69 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       popupMenuTheme: PopupMenuThemeData(color: toolbarBackground),
     );
 
+    Widget scrollableToolbarRow(List<Widget> controls) {
+      return SizedBox(
+        width: double.infinity,
+        height: 48,
+        child: Directionality(
+          textDirection: TextDirection.rtl,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            reverse: false,
+            primary: false,
+            physics: const ClampingScrollPhysics(
+              parent: AlwaysScrollableScrollPhysics(),
+            ),
+            dragStartBehavior: DragStartBehavior.down,
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            children: controls,
+          ),
+        ),
+      );
+    }
+
+    final primaryControls = <Widget>[
+      _buildToolbarControl('horizontalRule'),
+      _buildUndoButton(),
+      _buildRedoButton(),
+      _buildAddImageButton(),
+      _toolbarButtonSurface(
+        IconButton(
+          tooltip: _showAdditionalToolbar ? 'بستن ابزارهای بیشتر' : 'ابزارهای بیشتر',
+          onPressed: () => setState(
+            () => _showAdditionalToolbar = !_showAdditionalToolbar,
+          ),
+          icon: Icon(
+            _showAdditionalToolbar
+                ? Icons.keyboard_arrow_down_rounded
+                : Icons.more_horiz_rounded,
+            color: Colors.black,
+          ),
+        ),
+      ),
+    ];
+
+    // Keep all existing secondary editor tools available in a dedicated row.
+    // This row remains open after a tool is selected and closes only when the
+    // fifth primary control is tapped again.
+    final additionalControls = <Widget>[
+      _buildLineSpacingButton(),
+      _buildFontSizeButton(),
+      _buildFontFamilyButton(),
+      for (final tool in defaultToolbarOrder) _buildToolbarControl(tool),
+    ];
+
     return Theme(
       data: toolbarTheme,
       child: Material(
         color: toolbarBackground,
-        child: SizedBox(
-          width: double.infinity,
-          height: 48,
-          child: Directionality(
-            textDirection: TextDirection.rtl,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              reverse: false,
-              primary: false,
-              physics: const ClampingScrollPhysics(
-                parent: AlwaysScrollableScrollPhysics(),
-              ),
-              dragStartBehavior: DragStartBehavior.down,
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              children: [
-              // Keep the horizontal-rule control at the far right, before Undo.
-              _buildToolbarControl('horizontalRule'),
-              _buildUndoButton(),
-              _buildRedoButton(),
-              _buildAddImageButton(),
-              _buildLineSpacingButton(),
-              _buildFontSizeButton(),
-              _buildFontFamilyButton(),
-                for (final tool in defaultToolbarOrder)
-                  _buildToolbarControl(tool),
-              ],
-            ),
-          ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_showAdditionalToolbar)
+              scrollableToolbarRow(additionalControls),
+            scrollableToolbarRow(primaryControls),
+          ],
         ),
       ),
     );
