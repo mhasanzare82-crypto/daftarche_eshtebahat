@@ -3001,9 +3001,6 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     final toolbarBackground = Color(themeColor);
     final buttonStyle = ButtonStyle(
       alignment: Alignment.center,
-      constraints: const WidgetStatePropertyAll(
-        BoxConstraints.tightFor(width: 48, height: 48),
-      ),
       backgroundColor: WidgetStatePropertyAll(toolbarBackground),
       foregroundColor: Color(themeTextColor) == Colors.transparent
           ? const WidgetStatePropertyAll(Colors.black)
