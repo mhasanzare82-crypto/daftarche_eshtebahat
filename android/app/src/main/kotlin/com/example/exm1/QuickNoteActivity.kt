@@ -1,6 +1,7 @@
 package com.example.exm1
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
@@ -22,6 +23,8 @@ import java.util.TimeZone
 
 class QuickNoteActivity : Activity() {
     private lateinit var editor: EditText
+    private lateinit var titleSelector: Button
+    private var selectedTitle: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,6 +40,15 @@ class QuickNoteActivity : Activity() {
             setTextColor(Color.rgb(35, 43, 52))
             gravity = Gravity.RIGHT
         }, LinearLayout.LayoutParams(-1, -2))
+
+        titleSelector = Button(this).apply {
+            text = "انتخاب عنوان قبلی (اختیاری)"
+            isAllCaps = false
+            setOnClickListener { showPreviousTitlePicker() }
+        }
+        root.addView(titleSelector, LinearLayout.LayoutParams(-1, dp(48)).apply {
+            topMargin = dp(12)
+        })
 
         editor = EditText(this).apply {
             hint = "یادداشتت رو اینجا بنویس..."
@@ -107,9 +119,34 @@ class QuickNoteActivity : Activity() {
                 }
             }
 
-            if (widgetNote != null) {
+            val targetTitle = selectedTitle
+            if (targetTitle != null) {
+                val matchingNotes = (0 until notes.length()).mapNotNull { index ->
+                    val candidate = notes.optJSONObject(index) ?: return@mapNotNull null
+                    if (candidate.optString("title").trim() == targetTitle.trim()) index else null
+                }
+                if (matchingNotes.size > 1) {
+                    Toast.makeText(this, "چند نوشته با این عنوان وجود دارد؛ برای جلوگیری از تغییر نوشته اشتباه، ذخیره انجام نشد.", Toast.LENGTH_LONG).show()
+                    onFinished()
+                    return
+                }
+                if (matchingNotes.isEmpty()) {
+                    Toast.makeText(this, "عنوان انتخاب‌شده دیگر در دفترچه وجود ندارد. دوباره عنوان را انتخاب کن.", Toast.LENGTH_LONG).show()
+                    onFinished()
+                    return
+                }
+                val target = notes.getJSONObject(matchingNotes.single())
+                target.put(
+                    "body",
+                    appendEntryWithHorizontalRule(
+                        target.optString("body"),
+                        body,
+                        target.optJSONArray("images")
+                    )
+                )
+                target.put("updated", now)
+            } else if (widgetNote != null) {
                 val previousBody = widgetNote.optString("body")
-                val separator = "\n-------------------------------------------------------------------------------\n"
                 widgetNote.put("body", appendEntry(previousBody, body))
                 widgetNote.put("updated", now)
             } else {
@@ -149,6 +186,135 @@ class QuickNoteActivity : Activity() {
         }
     }
 
+
+    private fun showPreviousTitlePicker() {
+        val titles = loadPreviousTitles()
+        if (titles.isEmpty()) {
+            Toast.makeText(this, "هنوز عنوانی برای انتخاب وجود ندارد.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val options = listOf("بدون انتخاب عنوان") + titles
+        val currentIndex = selectedTitle?.let { options.indexOf(it) } ?: 0
+        AlertDialog.Builder(this)
+            .setTitle("انتخاب عنوان قبلی")
+            .setSingleChoiceItems(options.toTypedArray(), currentIndex) { dialog, which ->
+                selectedTitle = if (which == 0) null else options[which]
+                titleSelector.text = selectedTitle?.let { "عنوان: $it" } ?: "انتخاب عنوان قبلی (اختیاری)"
+                dialog.dismiss()
+            }
+            .setNegativeButton("انصراف", null)
+            .show()
+    }
+
+    private fun loadPreviousTitles(): List<String> {
+        val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+        val raw = prefs.getString("flutter.notebook_notes", null) ?: return emptyList()
+        return try {
+            val notes = JSONArray(raw)
+            (0 until notes.length())
+                .mapNotNull { notes.optJSONObject(it) }
+                .filter { it.optString("id") != "quick_note_widget_entries" }
+                .map { it.optString("title").trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .sortedBy { it.lowercase(Locale.ROOT) }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /**
+     * Uses the same Quill horizontal-rule embed and append boundaries as the
+     * Flutter editor. Existing rich text and embedded images are retained.
+     */
+    private fun appendEntryWithHorizontalRule(
+        previousBody: String,
+        newEntry: String,
+        legacyImages: JSONArray?
+    ): String {
+        val marker = "__quill_note_v1__"
+        val legacyMarker = "__rich_note_v1__"
+        val operations = JSONArray()
+
+        try {
+            when {
+                previousBody.startsWith(marker) -> {
+                    val existing = JSONArray(previousBody.removePrefix(marker))
+                    for (i in 0 until existing.length()) operations.put(existing.get(i))
+                }
+                previousBody.startsWith(legacyMarker) -> {
+                    val blocks = JSONArray(previousBody.removePrefix(legacyMarker))
+                    for (i in 0 until blocks.length()) {
+                        val block = blocks.optJSONObject(i) ?: continue
+                        if (block.optString("type") == "image") {
+                            val imagePath = block.optString("path")
+                            if (imagePath.isNotBlank()) {
+                                operations.put(JSONObject().put("insert", JSONObject().put("image", imagePath)))
+                                operations.put(JSONObject().put("insert", "\n"))
+                            }
+                        } else {
+                            val text = block.optString("text")
+                            if (text.isNotEmpty()) operations.put(JSONObject().put("insert", "$text\n"))
+                        }
+                    }
+                }
+                previousBody.isNotBlank() -> {
+                    operations.put(JSONObject().put("insert", previousBody))
+                    if (legacyImages != null) {
+                        for (i in 0 until legacyImages.length()) {
+                            val imagePath = legacyImages.optString(i)
+                            if (imagePath.isNotBlank()) {
+                                operations.put(JSONObject().put("insert", JSONObject().put("image", imagePath)))
+                                operations.put(JSONObject().put("insert", "\n"))
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            // Preserve old text if an older serialized body is malformed.
+            operations.put(JSONObject().put("insert", previousBody))
+        }
+
+        fun removeTerminalNewline() {
+            if (operations.length() == 0) return
+            val lastIndex = operations.length() - 1
+            val last = operations.optJSONObject(lastIndex) ?: return
+            val insert = last.opt("insert")
+            if (insert is String && insert.endsWith("\n")) {
+                val shortened = insert.dropLast(1)
+                if (shortened.isEmpty()) operations.remove(lastIndex)
+                else last.put("insert", shortened)
+            }
+        }
+
+        fun endsWithHorizontalRule(): Boolean {
+            for (i in operations.length() - 1 downTo 0) {
+                val insert = operations.optJSONObject(i)?.opt("insert")
+                if (insert is String) {
+                    if (insert.replace("\n", "").isEmpty()) continue
+                    return false
+                }
+                if (insert is JSONObject && insert.optBoolean("horizontalRule")) return true
+                return false
+            }
+            return false
+        }
+
+        removeTerminalNewline()
+        if (operations.length() > 0 && !endsWithHorizontalRule()) {
+            operations.put(JSONObject().put("insert", "\n"))
+            operations.put(JSONObject().put("insert", JSONObject().put("horizontalRule", true)))
+            operations.put(JSONObject().put("insert", "\n"))
+        }
+        operations.put(JSONObject().put("insert", newEntry))
+        if (!endsWithHorizontalRule()) {
+            operations.put(JSONObject().put("insert", "\n"))
+            operations.put(JSONObject().put("insert", JSONObject().put("horizontalRule", true)))
+        }
+        operations.put(JSONObject().put("insert", "\n"))
+        return marker + operations.toString()
+    }
 
     /**
      * Append a Quick Note without corrupting notes previously edited with
