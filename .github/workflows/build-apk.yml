@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - main
+      - feature/quick-note-title-selection-integration
+      - fix/editor-toolbar-color-alignment-slots
+      - fix/editor-toolbar-unused-methods
   workflow_dispatch:
 
 permissions:

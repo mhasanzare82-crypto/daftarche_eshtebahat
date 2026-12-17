@@ -13,7 +13,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_quill/flutter_quill.dart' as quill;
 import 'package:dart_quill_delta/dart_quill_delta.dart' as delta;
 import 'package:flutter_quill_extensions/flutter_quill_extensions.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -25,6 +24,16 @@ import 'screens/theme_dialogs.dart';
 
 const String _quillNoteMarker = '__quill_note_v1__';
 const String _legacyRichNoteMarker = '__rich_note_v1__';
+
+/// Prevents horizontal drag gestures from moving/scrolling toolbar controls.
+/// Taps remain enabled; only drag-to-scroll is disabled within toolbar buttons.
+class _NoDragToolbarScrollBehavior extends MaterialScrollBehavior {
+  const _NoDragToolbarScrollBehavior();
+
+  @override
+  Set<ui.PointerDeviceKind> get dragDevices => const <ui.PointerDeviceKind>{};
+}
+
 
 List<Map<String, dynamic>> _decodeNoteBlocks(String body) {
   final value = body.startsWith(_legacyRichNoteMarker)
@@ -183,6 +192,9 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   final pinnedNoteIds=<String>{};
   final pinnedFolderIds=<String>{};
   final Set<String> _selectedNoteIds = <String>{};
+  Timer? _noteHoldTimer;
+  String? _revealedNoteMenuId;
+  bool _noteHoldTriggered = false;
   bool get _selectionMode => _selectedNoteIds.isNotEmpty;
   List<Note> get _selectedNotes => filtered.where((note) => _selectedNoteIds.contains(note.id)).toList();
   final textColorPalette=<int>[];
@@ -433,7 +445,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         notes[i] = Note(
           n.id, n.title, n.body, n.updated, List.of(n.images),
           n.themeColor, n.themeTextColor, n.themeFontFamily, id,
-          List.of(n.audios),
+          List.of(n.audios), n.backgroundImagePath,
         );
       }
     });
@@ -455,7 +467,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                 if (note.folderId == folderId) {
                   notes[i] = Note(note.id, note.title, note.body, note.updated,
                     List.of(note.images), note.themeColor, note.themeTextColor,
-                    note.themeFontFamily, null, List.of(note.audios));
+                    note.themeFontFamily, null, List.of(note.audios), note.backgroundImagePath);
                 }
               }
             }
@@ -474,18 +486,22 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   }
 
   Future<void> manageThemes() async {
-    final result=await showDialog<ThemeManagerResult>(context:context,builder:(context)=>ThemeManagerDialog(
-      initialThemes:List.of(themes),
-      customFonts:customFonts.keys.toList(),
-      initialRandomThemeNames:randomThemeNames.toList(),
-      initialTextColorPalette:List<int>.of(textColorPalette),
-      initialAppFontFamily:appInterfaceFontFamily.value,
-      initialAppThemeName:appThemeName.value,
-      onAddCustomFont:() async {
-        await addCustomFont();
-        return customFonts.keys.toList();
-      },
-    ));
+    final result=await Navigator.of(context).push<ThemeManagerResult>(
+      MaterialPageRoute(
+        builder:(context)=>ThemeManagerPage(
+          initialThemes:List.of(themes),
+          customFonts:customFonts.keys.toList(),
+          initialRandomThemeNames:randomThemeNames.toList(),
+          initialTextColorPalette:List<int>.of(textColorPalette),
+          initialAppFontFamily:appInterfaceFontFamily.value,
+          initialAppThemeName:appThemeName.value,
+          onAddCustomFont:() async {
+            await addCustomFont();
+            return customFonts.keys.toList();
+          },
+        ),
+      ),
+    );
     if(result!=null){
       setState((){
         themes..clear()..addAll(result.themes);
@@ -646,12 +662,27 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         ? availableFonts[Random().nextInt(availableFonts.length)]
         : selected.fontFamily;
     final initialTheme = NoteTheme(selected.name, selected.backgroundColor, selected.textColor, selectedFont);
-    final result=await Navigator.push<Note>(context,MaterialPageRoute(builder:(_)=>EditorPage(note:note,searchQuery:searchQuery,themes:themes,customFonts:customFonts.keys.toList(),previousTitles:notes.map((item)=>item.title.trim()).where((value)=>value.isNotEmpty).toSet().toList(),existingNotes:List<Note>.of(notes),initialTheme:initialTheme,initialFolderId:note?.folderId??selectedFolderId,backgroundColorOverride:note == null ? null : _backgroundColorFor(note),onAutoSave:(draft) async { if(!mounted)return; setState(() { final i=notes.indexWhere((n)=>n.id==draft.id); if(i<0){notes.add(draft);}else{notes[i]=draft;} }); await persist(); })));
+    final result=await Navigator.push<Note>(context,MaterialPageRoute(builder:(_)=>EditorPage(note:note,searchQuery:searchQuery,themes:themes,customFonts:customFonts.keys.toList(),previousTitles:notes.map((item)=>item.title.trim()).where((value)=>value.isNotEmpty).toSet().toList(),existingNotes:List<Note>.of(notes),initialTheme:initialTheme,initialFolderId:note?.folderId??selectedFolderId,backgroundColorOverride:note == null ? null : _backgroundColorFor(note),onAutoSave:(draft) async { if(!mounted)return; setState(() { final i=notes.indexWhere((n)=>n.id==draft.id); if(i<0){notes.add(draft);}else{notes[i]=draft;} }); await persist(); },onShowNoteMenu:(draft,onSave)=>showNoteMenu(draft,onSave:onSave))));
     if(result==null){_refreshFeaturedNote();return;}
     setState(() { final i=notes.indexWhere((n)=>n.id==result.id); if(i<0){notes.add(result);}else{notes[i]=result;} if(featuredNote?.id==result.id)featuredNote=result; });
     await persist();
     _refreshFeaturedNote();
   }
+  void _startNoteHold(Note note) {
+    _noteHoldTimer?.cancel();
+    _noteHoldTriggered = false;
+    _noteHoldTimer = Timer(const Duration(seconds: 1), () {
+      if (!mounted || _selectionMode) return;
+      _noteHoldTriggered = true;
+      setState(() => _revealedNoteMenuId = note.id);
+    });
+  }
+
+  void _cancelNoteHold() {
+    _noteHoldTimer?.cancel();
+    _noteHoldTimer = null;
+  }
+
   void _toggleNoteSelection(Note note) {
     setState(() {
       if (!_selectedNoteIds.add(note.id)) _selectedNoteIds.remove(note.id);
@@ -761,7 +792,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         notes[i] = Note(
           note.id, note.title, note.body, DateTime.now(), List.of(note.images),
           note.themeColor, note.themeTextColor, note.themeFontFamily,
-          targetFolderId, List.of(note.audios),
+          targetFolderId, List.of(note.audios), note.backgroundImagePath,
         );
       }
       _selectedNoteIds.clear();
@@ -853,6 +884,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
           theme.fontFamily,
           note.folderId,
           List<String>.of(note.audios),
+          note.backgroundImagePath,
         );
         noteBackgroundColors[note.id] = theme.backgroundColor;
         if (featuredNote?.id == note.id) featuredNote = notes[i];
@@ -928,7 +960,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         notes[i] = Note(
           note.id, note.title, note.body, DateTime.now(), List.of(note.images),
           chosenTheme.backgroundColor, chosenTheme.textColor, chosenTheme.fontFamily,
-          note.folderId, List.of(note.audios),
+          note.folderId, List.of(note.audios), note.backgroundImagePath,
         );
         noteBackgroundColors.remove(note.id);
         if (featuredNote?.id == note.id) featuredNote = notes[i];
@@ -1244,7 +1276,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     try {
       final imageData = <String, String>{};
       for (final note in notes) {
-        final paths = <String>{...note.images, ..._decodeNoteBlocks(note.body)
+        final paths = <String>{...note.images, if (note.backgroundImagePath != null) note.backgroundImagePath!, ..._decodeNoteBlocks(note.body)
             .where((b) => b['type'] == 'image').map((b) => b['path'] as String),
           if (note.body.startsWith(_quillNoteMarker)) ...((jsonDecode(note.body.substring(_quillNoteMarker.length)) as List)
             .whereType<Map>().map((op) => op['insert']).whereType<Map>()
@@ -1327,7 +1359,8 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         }
         return Note(n.id, n.title, body, n.updated,
           n.images.map((path) => restoredPaths[path] ?? path).toList(),
-          n.themeColor, n.themeTextColor, n.themeFontFamily, n.folderId);
+          n.themeColor, n.themeTextColor, n.themeFontFamily, n.folderId, n.audios,
+          n.backgroundImagePath == null ? null : (restoredPaths[n.backgroundImagePath] ?? n.backgroundImagePath));
       }).toList();
       setState(() {
         notes..clear()..addAll(restoredNotes);
@@ -1474,6 +1507,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         selectedTheme.fontFamily,
         current.folderId,
         List<String>.of(current.audios),
+        current.backgroundImagePath,
       );
       noteBackgroundColors.remove(current.id);
       if (featuredNote?.id == current.id) featuredNote = notes[index];
@@ -1486,9 +1520,11 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     }
   }
 
-  void showNoteMenu(Note note) {
+  void showNoteMenu(Note note, {Future<void> Function()? onSave}) {
     showModalBottomSheet<void>(context: context, builder: (sheetContext) =>
       Directionality(textDirection: TextDirection.rtl, child: SafeArea(child: Wrap(children: [
+        if (onSave != null)
+          ListTile(leading: const Icon(Icons.save_outlined), title: const Text('ذخیره یادداشت'), onTap: () { Navigator.pop(sheetContext); onSave(); }),
         ListTile(leading: Icon(pinnedNoteIds.contains(note.id) ? Icons.push_pin : Icons.push_pin_outlined),
           title: Text(pinnedNoteIds.contains(note.id) ? 'برداشتن سنجاق یادداشت' : 'سنجاق کردن یادداشت'),
           onTap: () { Navigator.pop(sheetContext); togglePinnedNote(note); }),
@@ -1514,7 +1550,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
 
   String date(DateTime d) => '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')}';
   @override
-  void dispose(){WidgetsBinding.instance.removeObserver(this);search.dispose();noteAudioPlayer.dispose();super.dispose();}
+  void dispose(){_cancelNoteHold();WidgetsBinding.instance.removeObserver(this);search.dispose();noteAudioPlayer.dispose();super.dispose();}
   @override
   Widget build(BuildContext context){
     final items=filtered;
@@ -1523,7 +1559,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       return pinOrder!=0?pinOrder:a.name.compareTo(b.name);
     });
     return Directionality(textDirection:TextDirection.rtl,child:Scaffold(
-      appBar:AppBar(title:_selectionMode ? Text('${_selectedNoteIds.length} یادداشت انتخاب‌شده',style:const TextStyle(fontWeight:FontWeight.bold)) : null,leading:_selectionMode?IconButton(tooltip:'لغو انتخاب',onPressed:_clearSelection,icon:const Icon(Icons.close)):null,actions:_selectionMode?[IconButton(tooltip:'انتخاب همه',onPressed:_selectAllVisibleNotes,icon:const Icon(Icons.select_all)),IconButton(tooltip:'تغییر تم گروهی',onPressed:_changeSelectedNotesTheme,icon:const Icon(Icons.palette_outlined)),IconButton(tooltip:'انتقال گروهی',onPressed:_moveSelectedNotes,icon:const Icon(Icons.drive_file_move_outline)),IconButton(tooltip:'خروجی گروهی DOCX',onPressed:_exportSelectedNotes,icon:const Icon(Icons.archive_outlined)),IconButton(tooltip:'حذف گروهی',onPressed:_deleteSelectedNotes,icon:const Icon(Icons.delete_outline,color:Colors.red))]:[PopupMenuButton<String>(tooltip:'گزینه‌های بیشتر',onSelected:(value){if(value=='theme_random')_applyThemeToAllNotes(randomize:true);if(value=='import')importDocx();if(value=='export')exportDocx(notes);if(value=='backup')createBackup();if(value=='restore')restoreBackup();if(value=='preview_full')_setFullCardPreview(true);if(value=='preview_summary')_setFullCardPreview(false);},itemBuilder:(context)=>[PopupMenuItem(value:'preview_full',child:ListTile(leading:Icon(Icons.view_agenda_outlined),title:Text('نمایش کامل کارت'))),PopupMenuItem(value:'preview_summary',child:ListTile(leading:Icon(Icons.view_stream_outlined),title:Text('نمایش خلاصه کارت'))),PopupMenuDivider(),PopupMenuItem(value:'theme_random',child:ListTile(leading:Icon(Icons.shuffle_rounded),title:Text('تم تصادفی برای همه نوشته‌ها'))),PopupMenuItem<String>(value:'theme_choose',onTap:(){WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _applyThemeToAllNotes(randomize:false); });},child:ListTile(leading:Icon(Icons.palette_outlined),title:Text('انتخاب یک تم برای همه نوشته‌ها'))),PopupMenuDivider(),PopupMenuItem(value:'import',child:ListTile(leading:Icon(Icons.file_open),title:Text('ورود گروهی DOCX'))),PopupMenuItem(value:'export',child:ListTile(leading:Icon(Icons.file_download),title:Text('خروجی گروهی DOCX'))),PopupMenuDivider(),PopupMenuItem(value:'backup',child:ListTile(leading:Icon(Icons.backup_outlined),title:Text('ساخت فایل پشتیبان'))),PopupMenuItem(value:'restore',child:ListTile(leading:Icon(Icons.settings_backup_restore),title:Text('بازیابی فایل پشتیبان')))]),IconButton(tooltip:'مدیریت تم‌ها',onPressed:manageThemes,icon:const Icon(Icons.palette_outlined))]),
+      appBar:AppBar(title:_selectionMode ? Text('${_selectedNoteIds.length} یادداشت انتخاب‌شده',style:const TextStyle(fontWeight:FontWeight.bold)) : null,leading:_selectionMode?IconButton(tooltip:'لغو انتخاب',onPressed:_clearSelection,icon:const Icon(Icons.close)):null,actions:_selectionMode?[IconButton(tooltip:'انتخاب همه',onPressed:_selectAllVisibleNotes,icon:const Icon(Icons.select_all)),IconButton(tooltip:'تغییر تم گروهی',onPressed:_changeSelectedNotesTheme,icon:const Icon(Icons.palette_outlined)),IconButton(tooltip:'انتقال گروهی',onPressed:_moveSelectedNotes,icon:const Icon(Icons.drive_file_move_outline)),IconButton(tooltip:'خروجی گروهی DOCX',onPressed:_exportSelectedNotes,icon:const Icon(Icons.archive_outlined)),IconButton(tooltip:'حذف گروهی',onPressed:_deleteSelectedNotes,icon:const Icon(Icons.delete_outline,color:Colors.red))]:[PopupMenuButton<String>(tooltip:'گزینه‌های بیشتر',onSelected:(value){if(value=='theme_random')_applyThemeToAllNotes(randomize:true);if(value=='theme_manage')manageThemes();if(value=='import')importDocx();if(value=='export')exportDocx(notes);if(value=='backup')createBackup();if(value=='restore')restoreBackup();if(value=='preview_full')_setFullCardPreview(true);if(value=='preview_summary')_setFullCardPreview(false);},itemBuilder:(context)=>[PopupMenuItem(value:'preview_full',child:ListTile(leading:Icon(Icons.view_agenda_outlined),title:Text('نمایش کامل کارت'))),PopupMenuItem(value:'preview_summary',child:ListTile(leading:Icon(Icons.view_stream_outlined),title:Text('نمایش خلاصه کارت'))),PopupMenuDivider(),PopupMenuItem<String>(value:'theme_manage',child:ListTile(leading:Icon(Icons.palette_outlined),title:Text('مدیریت تم'))),PopupMenuItem(value:'theme_random',child:ListTile(leading:Icon(Icons.shuffle_rounded),title:Text('تم تصادفی برای همه نوشته‌ها'))),PopupMenuItem<String>(value:'theme_choose',onTap:(){WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _applyThemeToAllNotes(randomize:false); });},child:ListTile(leading:Icon(Icons.palette_outlined),title:Text('انتخاب یک تم برای همه نوشته‌ها'))),PopupMenuDivider(),PopupMenuItem(value:'import',child:ListTile(leading:Icon(Icons.file_open),title:Text('ورود گروهی DOCX'))),PopupMenuItem(value:'export',child:ListTile(leading:Icon(Icons.file_download),title:Text('خروجی گروهی DOCX'))),PopupMenuDivider(),PopupMenuItem(value:'backup',child:ListTile(leading:Icon(Icons.backup_outlined),title:Text('ساخت فایل پشتیبان'))),PopupMenuItem(value:'restore',child:ListTile(leading:Icon(Icons.settings_backup_restore),title:Text('بازیابی فایل پشتیبان')))])]),
       // In this RTL page, startFloat anchors the action group to the
       // physical right edge. The first child is therefore the rightmost one.
       floatingActionButtonLocation: FloatingActionButtonLocation.startFloat,
@@ -1536,6 +1572,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
               heroTag: 'randomFeaturedNote',
               backgroundColor: Theme.of(context).colorScheme.primary,
               foregroundColor: Theme.of(context).colorScheme.onPrimary,
+              shape: const CircleBorder(),
               onPressed: notes.isEmpty ? null : _refreshFeaturedNote,
               tooltip: 'نمایش عنوان تصادفی بعدی',
               child: const Icon(Icons.shuffle_rounded, size: 34),
@@ -1548,6 +1585,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
               heroTag: 'newNote',
               backgroundColor: Theme.of(context).colorScheme.primary,
               foregroundColor: Theme.of(context).colorScheme.onPrimary,
+              shape: const CircleBorder(),
               onPressed: () => edit(),
               tooltip: 'یادداشت جدید',
               child: const Icon(Icons.add_rounded, size: 38),
@@ -1571,7 +1609,8 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                   onTap: () => edit(note: featuredNote),
                   child: Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.fromLTRB(18, 15, 18, 17),
+                    constraints: const BoxConstraints(minHeight: 88, maxHeight: 88),
+                    padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.topRight,
@@ -1587,7 +1626,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                         Row(
                           children: [
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                               decoration: BoxDecoration(
                                 color: accent,
                                 borderRadius: BorderRadius.circular(30),
@@ -1603,10 +1642,10 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                             Icon(Icons.format_quote_rounded, size: 25, color: foreground.withValues(alpha: .22)),
                           ],
                         ),
-                        const SizedBox(height: 13),
+                        const SizedBox(height: 5),
                         Text(
                           featuredNote!.title.isEmpty ? 'بدون عنوان' : featuredNote!.title,
-                          maxLines: 2,
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.start,
                           style: TextStyle(
@@ -1617,17 +1656,12 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                             fontFamily: appInterfaceFontFamily.value,
                           ),
                         ),
-                        const SizedBox(height: 3),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: Container(
-                            width: 34,
-                            height: 3,
-                            decoration: BoxDecoration(
-                              color: foreground.withValues(alpha: .25),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                          ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _notePlainText(featuredNote!.body).split(RegExp(r'[\r\n]')).first.trim(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 13, height: 1.2, color: foreground.withValues(alpha: .82), fontFamily: appInterfaceFontFamily.value),
                         ),
                       ],
                     ),
@@ -1636,77 +1670,111 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
               );
             }),
           ),
-        Padding(padding:const EdgeInsets.fromLTRB(20,8,20,18),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Row(children:[
-            IconButton(
-              tooltip:'جستجو',
-              onPressed:(){
-                final expandSearch = !isSearchExpanded;
-                setState(() => isSearchExpanded = expandSearch);
-                if (!expandSearch) search.clear();
-              },
-              icon:const Icon(Icons.search),
-            ),
-            if(isSearchExpanded)
-              Expanded(child:TextField(
-                controller:search,
-                autofocus:true,
-                decoration:InputDecoration(
-                  hintText:'جستجو',
-                  filled:true,
-                  fillColor:Colors.white,
-                  border:OutlineInputBorder(borderRadius:BorderRadius.circular(16),borderSide:BorderSide.none),
-                ),
-              )),
-          ]),
-          const SizedBox(height:8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: _folderFilterChip(
-                    label: 'همه',
-                    selected: showUnfiledOnly && !showPinnedOnly,
-                    onTap: () => setState(() { selectedFolderId = null; showUnfiledOnly = true; showPinnedOnly = false; }),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  IconButton(
+                    tooltip: 'جستجو',
+                    onPressed: () {
+                      final expandSearch = !isSearchExpanded;
+                      setState(() => isSearchExpanded = expandSearch);
+                      if (!expandSearch) {
+                        search.clear();
+                        FocusScope.of(context).unfocus();
+                      }
+                    },
+                    icon: const Icon(Icons.search),
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: _folderFilterChip(
-                    label: 'سنجاق‌شده‌ها',
-                    selected: showPinnedOnly,
-                    onTap: () => setState(() { selectedFolderId = null; showUnfiledOnly = false; showPinnedOnly = true; }),
-                    icon: Icons.push_pin_rounded,
+                  Expanded(
+                    child: isSearchExpanded
+                        ? TextField(
+                            controller: search,
+                            autofocus: true,
+                            textInputAction: TextInputAction.search,
+                            onSubmitted: (_) {
+                              setState(() {
+                                isSearchExpanded = false;
+                                search.clear();
+                              });
+                              FocusScope.of(context).unfocus();
+                            },
+                            decoration: InputDecoration(
+                              hintText: 'جستجو',
+                              filled: true,
+                              fillColor: Colors.white,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(16),
+                                borderSide: BorderSide.none,
+                              ),
+                            ),
+                          )
+                        : SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 8),
+                                  child: _folderFilterChip(
+                                    label: 'همه',
+                                    selected: showUnfiledOnly && !showPinnedOnly,
+                                    onTap: () => setState(() {
+                                      selectedFolderId = null;
+                                      showUnfiledOnly = true;
+                                      showPinnedOnly = false;
+                                    }),
+                                  ),
+                                ),
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 8),
+                                  child: _folderFilterChip(
+                                    label: 'سنجاق‌شده‌ها',
+                                    selected: showPinnedOnly,
+                                    onTap: () => setState(() {
+                                      selectedFolderId = null;
+                                      showUnfiledOnly = false;
+                                      showPinnedOnly = true;
+                                    }),
+                                    icon: Icons.push_pin_rounded,
+                                  ),
+                                ),
+                                ...visibleFolders.map((folder) => Padding(
+                                  padding: const EdgeInsets.only(left: 8),
+                                  child: _folderFilterChip(
+                                    label: folder.name,
+                                    selected: selectedFolderId == folder.id && !showPinnedOnly,
+                                    onTap: () => setState(() {
+                                      selectedFolderId = folder.id;
+                                      showUnfiledOnly = false;
+                                      showPinnedOnly = false;
+                                    }),
+                                    icon: pinnedFolderIds.contains(folder.id)
+                                        ? Icons.push_pin_rounded
+                                        : Icons.folder_outlined,
+                                  ),
+                                )),
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 8),
+                                  child: _folderFilterChip(
+                                    label: '',
+                                    selected: false,
+                                    onTap: manageFolders,
+                                    icon: Icons.folder_special_outlined,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                   ),
-                ),
-                ...visibleFolders.map((folder) => Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    _folderFilterChip(
-                      label: folder.name,
-                      selected: selectedFolderId == folder.id && !showPinnedOnly,
-                      onTap: () => setState(() { selectedFolderId = folder.id; showUnfiledOnly = false; showPinnedOnly = false; }),
-                      icon: pinnedFolderIds.contains(folder.id) ? Icons.push_pin_rounded : Icons.folder_outlined,
-                    ),
-
-                  ]),                )),
-                Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: _folderFilterChip(
-                    label: '',
-                    selected: false,
-                    onTap: manageFolders,
-                    icon: Icons.folder_special_outlined,
-                  ),
-                ),
-              ],
-            ),
+                ],
+              ),
+              const SizedBox(height: 16),
+            ],
           ),
-          const SizedBox(height:16),
-
-        ])),
+        ),
         Expanded(child:loading?const Center(child:CircularProgressIndicator()):items.isEmpty
           ? const SizedBox.shrink()
           :ListView.separated(padding:const EdgeInsets.fromLTRB(20,0,20,100),itemCount:items.length,separatorBuilder: (_, _) => const SizedBox(height: 10),itemBuilder:(_,i){
@@ -1715,63 +1783,193 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
             final query = search.text.trim();
             final matchingLines = query.isEmpty ? <String>[] : _matchingLines(n, query);
             final selected = _selectedNoteIds.contains(n.id);
-            return Card(elevation:selected?2:0,color:selected?Theme.of(context).colorScheme.primaryContainer:Color(backgroundColor),child:InkWell(onLongPress:()=>_toggleNoteSelection(n),onTap:()=>_selectionMode?_toggleNoteSelection(n):edit(note: n, searchQuery: query.isEmpty ? null : query),child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Row(children:[if(_selectionMode)Checkbox(value:selected,onChanged:(_)=>_toggleNoteSelection(n)),if(pinnedNoteIds.contains(n.id))const Padding(padding:EdgeInsets.only(left:6),child:Icon(Icons.push_pin_rounded,size:17)),Expanded(child:Text(n.title.isEmpty?'بدون عنوان':n.title,style:TextStyle(fontWeight:FontWeight.bold,fontSize:16,color:Color(n.themeTextColor),fontFamily:appInterfaceFontFamily.value))),if(!_selectionMode)IconButton(tooltip:'گزینه‌های یادداشت',onPressed:()=>showNoteMenu(n),icon:const Icon(Icons.more_vert))]),
-              if(query.isNotEmpty && matchingLines.isNotEmpty) ...matchingLines.take(6).map((line)=>Padding(padding:const EdgeInsets.only(top:6),child:_searchHighlightedText(line,query,textColor:Color(n.themeTextColor),fontFamily:appInterfaceFontFamily.value))),
-              if(query.isNotEmpty && matchingLines.isEmpty && n.title.toLowerCase().contains(query.toLowerCase()))_searchHighlightedText('عنوان: ${n.title}',query,textColor:Color(n.themeTextColor),fontFamily:appInterfaceFontFamily.value),
-              if(query.isEmpty && _notePlainText(n.body).isNotEmpty)Text(_notePlainText(n.body),maxLines:fullCardPreview?null:3,overflow:fullCardPreview?TextOverflow.visible:TextOverflow.ellipsis,style:TextStyle(fontSize:16,height:1.45,color:Color(n.themeTextColor),fontFamily:appInterfaceFontFamily.value)),
-              if (query.isEmpty && fullCardPreview && n.images.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: n.images.map<Widget>((path) {
-                      return ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: Image.file(
-                          File(path),
-                          width: 112,
-                          height: 112,
+            final plainNoteText = _notePlainText(n.body).trim();
+            final firstNoteLine = plainNoteText.split(RegExp(r'[\r\n]')).first.trim();
+            final menuVisible = _revealedNoteMenuId == n.id && !_selectionMode;
+            return Card(
+              elevation: selected ? 2 : 0,
+              color: Colors.transparent,
+              clipBehavior: Clip.antiAlias,
+              child: Ink(
+                decoration: BoxDecoration(
+                  color: selected
+                      ? Theme.of(context).colorScheme.primaryContainer
+                      : n.backgroundImagePath == null ? Color(backgroundColor) : null,
+                  image: n.backgroundImagePath != null && File(n.backgroundImagePath!).existsSync()
+                      ? DecorationImage(
+                          image: FileImage(File(n.backgroundImagePath!)),
                           fit: BoxFit.cover,
-                          errorBuilder: (context, error, stackTrace) =>
-                              const SizedBox(
-                            width: 112,
-                            height: 112,
-                            child: Center(
-                              child: Icon(Icons.broken_image_outlined),
-                            ),
+                          colorFilter: ColorFilter.mode(
+                            Colors.black.withValues(alpha: .12),
+                            BlendMode.darken,
                           ),
-                        ),
-                      );
-                    }).toList(),
+                        )
+                      : null,
+                ),
+                child: Listener(
+                  onPointerDown: (_) {
+                    if (!_selectionMode) _startNoteHold(n);
+                  },
+                  onPointerUp: (_) => _cancelNoteHold(),
+                  onPointerCancel: (_) => _cancelNoteHold(),
+                  child: InkWell(
+                    onTap: () {
+                      _cancelNoteHold();
+                      // Consume the tap generated after a completed long press.
+                      if (_noteHoldTriggered) {
+                        _noteHoldTriggered = false;
+                        return;
+                      }
+                      if (_selectionMode) {
+                        _toggleNoteSelection(n);
+                      } else {
+                        setState(() => _revealedNoteMenuId = null);
+                        edit(note: n, searchQuery: query.isEmpty ? null : query);
+                      }
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              if (_selectionMode)
+                                Checkbox(value: selected, onChanged: (_) => _toggleNoteSelection(n)),
+                              if (pinnedNoteIds.contains(n.id))
+                                const Padding(
+                                  padding: EdgeInsets.only(left: 6),
+                                  child: Icon(Icons.push_pin_rounded, size: 17),
+                                ),
+                              Expanded(
+                                child: Text(
+                                  n.title.isEmpty ? 'بدون عنوان' : n.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 16,
+                                    color: Color(n.themeTextColor),
+                                    fontFamily: appInterfaceFontFamily.value,
+                                  ),
+                                ),
+                              ),
+                              if (menuVisible)
+                                IconButton(
+                                  tooltip: 'گزینه‌های یادداشت',
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () {
+                                    setState(() => _revealedNoteMenuId = null);
+                                    showNoteMenu(n);
+                                  },
+                                  icon: const Icon(Icons.more_vert),
+                                ),
+                            ],
+                          ),
+                          if (query.isNotEmpty && matchingLines.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: _searchHighlightedText(
+                                matchingLines.first,
+                                query,
+                                textColor: Color(n.themeTextColor),
+                                fontFamily: appInterfaceFontFamily.value,
+                              ),
+                            )
+                          else if (query.isNotEmpty && n.title.toLowerCase().contains(query.toLowerCase()))
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: _searchHighlightedText(
+                                'عنوان: ${n.title}',
+                                query,
+                                textColor: Color(n.themeTextColor),
+                                fontFamily: appInterfaceFontFamily.value,
+                              ),
+                            )
+                          else
+                            Text(
+                              firstNoteLine.isEmpty ? 'بدون متن' : firstNoteLine,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14,
+                                height: 1.25,
+                                color: Color(n.themeTextColor),
+                                fontFamily: appInterfaceFontFamily.value,
+                              ),
+                            ),
+                          if (fullCardPreview && query.isEmpty) ...[
+                            if (n.images.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 8),
+                                child: Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: n.images.map<Widget>((path) => ClipRRect(
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: Image.file(
+                                      File(path),
+                                      width: 112,
+                                      height: 112,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (context, error, stackTrace) => const SizedBox(
+                                        width: 112,
+                                        height: 112,
+                                        child: Center(child: Icon(Icons.broken_image_outlined)),
+                                      ),
+                                    ),
+                                  )).toList(),
+                                ),
+                              ),
+                            if (n.audios.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 8),
+                                child: Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
+                                    for (var audioIndex = 0; audioIndex < n.audios.length; audioIndex++)
+                                      ActionChip(
+                                        avatar: Icon(
+                                          currentlyPlayingAudio == n.audios[audioIndex]
+                                              ? Icons.volume_up_rounded
+                                              : Icons.play_arrow_rounded,
+                                          size: 18,
+                                          color: Color(n.themeTextColor),
+                                        ),
+                                        label: Text(
+                                          'پخش ویس ${audioIndex + 1}',
+                                          style: TextStyle(
+                                            color: Color(n.themeTextColor),
+                                            fontFamily: appInterfaceFontFamily.value,
+                                          ),
+                                        ),
+                                        onPressed: () => playNoteAudio(n.audios[audioIndex]),
+                                        backgroundColor: Color(backgroundColor).withValues(alpha: .75),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text(
+                                date(n.updated),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: Color(n.themeTextColor).withValues(alpha: .65),
+                                  fontFamily: appInterfaceFontFamily.value,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-              if(n.images.isNotEmpty)Padding(padding:const EdgeInsets.only(top:8),child:Text('${n.images.length} تصویر پیوست شده',style:TextStyle(color:Color(n.themeTextColor).withValues(alpha: .7),fontSize:12,fontFamily:appInterfaceFontFamily.value))),
-              if(n.audios.isNotEmpty)Padding(
-                padding:const EdgeInsets.only(top:8),
-                child:Wrap(
-                  spacing:6,
-                  runSpacing:4,
-                  children:[
-                    for(var audioIndex=0;audioIndex<n.audios.length;audioIndex++)
-                      ActionChip(
-                        avatar:Icon(
-                          currentlyPlayingAudio==n.audios[audioIndex]
-                              ? Icons.volume_up_rounded
-                              : Icons.play_arrow_rounded,
-                          size:18,
-                          color:Color(n.themeTextColor),
-                        ),
-                        label:Text('پخش ویس ${audioIndex+1}',style:TextStyle(color:Color(n.themeTextColor),fontFamily:appInterfaceFontFamily.value)),
-                        onPressed:()=>playNoteAudio(n.audios[audioIndex]),
-                        backgroundColor:Color(backgroundColor).withValues(alpha: .75),
-                      ),
-                  ],
-                ),
               ),
-              const SizedBox(height:8),Text(date(n.updated),style:TextStyle(fontSize:11,color:Color(n.themeTextColor).withValues(alpha: .65),fontFamily:appInterfaceFontFamily.value)),
-            ]))));
+            );
           })),
       ])),
     ));
@@ -1940,6 +2138,7 @@ class EditorPage extends StatefulWidget {
   final Note? note;
   final String? searchQuery;
   final Future<void> Function(Note note) onAutoSave;
+  final void Function(Note note, Future<void> Function() onSave) onShowNoteMenu;
   final List<NoteTheme> themes;
   final List<String> customFonts;
   final List<String> previousTitles;
@@ -1947,7 +2146,7 @@ class EditorPage extends StatefulWidget {
   final NoteTheme initialTheme;
   final String? initialFolderId;
   final int? backgroundColorOverride;
-  const EditorPage({super.key,this.note,this.searchQuery,required this.themes,required this.customFonts,required this.previousTitles,required this.existingNotes,required this.initialTheme,required this.onAutoSave, this.initialFolderId, this.backgroundColorOverride});
+  const EditorPage({super.key,this.note,this.searchQuery,required this.themes,required this.customFonts,required this.previousTitles,required this.existingNotes,required this.initialTheme,required this.onAutoSave,required this.onShowNoteMenu, this.initialFolderId, this.backgroundColorOverride});
   @override
   State<EditorPage> createState()=>_EditorPageState();
 }
@@ -1965,7 +2164,8 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   List<int> _searchPositions = [];
   int _searchPositionIndex = 0;
   Note? _appendTarget;
-  double editorLineSpacing = 1.0;
+  bool _showAdditionalToolbar = false;
+  double editorLineSpacing = 2.0;
   double editorPageMargin = 14.0;
   static const List<String> defaultToolbarOrder = [
     'color', 'backgroundColor', 'listNumbers', 'pageMargin', 'alignRight',
@@ -1974,6 +2174,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   late int themeColor, themeTextColor;
   late String themeFontFamily;
   String? folderId;
+  String? backgroundImagePath;
   static const marker = '__quill_note_v1__';
   static const builtInToolbarFonts = ['sans-serif', 'Estedad'];
   Map<String, String> get toolbarFontFamilies => {
@@ -2061,6 +2262,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     themeTextColor = widget.note?.themeTextColor ?? widget.initialTheme.textColor;
     themeFontFamily = widget.note?.themeFontFamily ?? widget.initialTheme.fontFamily;
     folderId = widget.note?.folderId ?? widget.initialFolderId;
+    backgroundImagePath = widget.note?.backgroundImagePath;
     audioPaths.addAll(widget.note?.audios ?? const []);
   }
 
@@ -2125,6 +2327,23 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
             ),
           ),
           actions: [
+            TextButton.icon(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                selectBackgroundImage();
+              },
+              icon: const Icon(Icons.image_outlined),
+              label: const Text('انتخاب تصویر پس‌زمینه'),
+            ),
+            if (backgroundImagePath != null)
+              TextButton.icon(
+                onPressed: () {
+                  Navigator.pop(dialogContext);
+                  removeBackgroundImage();
+                },
+                icon: const Icon(Icons.hide_image_outlined),
+                label: const Text('حذف تصویر پس‌زمینه'),
+              ),
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
               child: const Text('انصراف'),
@@ -2139,6 +2358,39 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       themeTextColor = selected.textColor;
       themeFontFamily = selected.fontFamily;
     });
+  }
+
+  // Copy gallery images into app storage so each note keeps a durable background.
+  Future<void> selectBackgroundImage() async {
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 92,
+      );
+      if (picked == null) return;
+      final dir = await getApplicationDocumentsDirectory();
+      final folder = Directory('${dir.path}/notebook_backgrounds');
+      if (!await folder.exists()) await folder.create(recursive: true);
+      final ext = picked.path.contains('.')
+          ? picked.path.substring(picked.path.lastIndexOf('.'))
+          : '.jpg';
+      final savedPath = '${folder.path}/background_${DateTime.now().microsecondsSinceEpoch}$ext';
+      await File(picked.path).copy(savedPath);
+      if (!mounted) return;
+      setState(() => backgroundImagePath = savedPath);
+      _scheduleAutoSave();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('انتخاب تصویر پس‌زمینه ناموفق بود: $error')),
+        );
+      }
+    }
+  }
+
+  void removeBackgroundImage() {
+    setState(() => backgroundImagePath = null);
+    _scheduleAutoSave();
   }
 
   Future<void> addImage() async {
@@ -2369,21 +2621,58 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
           .map((op) => Map<String, dynamic>.from(op))
           .toList();
 
-      // Quill documents always end in a newline. Remove only the draft's
-      // terminal newline, then append the exact separator as its own line.
-      if (appendedDelta.isNotEmpty) {
-        final lastInsert = appendedDelta.last['insert'];
+      // Remove only Quill's final document newline. Horizontal rules inside
+      // the body remain ordinary content and are never treated as append points.
+      void removeTerminalNewline(List<Map<String, dynamic>> operations) {
+        if (operations.isEmpty) return;
+        final lastInsert = operations.last['insert'];
         if (lastInsert is String && lastInsert.endsWith('\n')) {
           final shortened = lastInsert.substring(0, lastInsert.length - 1);
           if (shortened.isEmpty) {
-            appendedDelta.removeLast();
+            operations.removeLast();
           } else {
-            appendedDelta.last['insert'] = shortened;
+            operations.last['insert'] = shortened;
           }
         }
       }
+
+      // This returns true only when the LAST meaningful operation is our
+      // horizontal-rule embed. Any rule earlier in the note is ignored.
+      bool endsWithAppendSeparator(List<Map<String, dynamic>> operations) {
+        for (var i = operations.length - 1; i >= 0; i--) {
+          final insert = operations[i]['insert'];
+          if (insert is String) {
+            if (insert.replaceAll('\n', '').isEmpty) continue;
+            return false;
+          }
+          if (insert is Map && insert['horizontalRule'] == true) {
+            return true;
+          }
+          return false;
+        }
+        return false;
+      }
+
+      removeTerminalNewline(mergedDelta);
+      removeTerminalNewline(appendedDelta);
+
+      // Add a separator before the appended text only if the existing note
+      // does not already END with a separator. Internal rules do not qualify.
+      if (!endsWithAppendSeparator(mergedDelta)) {
+        mergedDelta.add({'insert': '\n'});
+        mergedDelta.add({'insert': {'horizontalRule': true}});
+        mergedDelta.add({'insert': '\n'});
+      }
+
       mergedDelta.addAll(appendedDelta);
-      mergedDelta.add({'insert': '\n-------------------------------------------------------------------\n'});
+
+      // Finish this appended entry with one separator, unless its own final
+      // meaningful operation is already a horizontal-rule embed.
+      if (!endsWithAppendSeparator(mergedDelta)) {
+        mergedDelta.add({'insert': '\n'});
+        mergedDelta.add({'insert': {'horizontalRule': true}});
+      }
+      mergedDelta.add({'insert': '\n'});
 
       final newImagePaths = <String>[];
       for (final op in delta) {
@@ -2405,10 +2694,11 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
         target.themeFontFamily,
         target.folderId,
         allAudios,
+        target.backgroundImagePath,
       );
     }
 
-    if (widget.note == null && title.text.trim().isEmpty && plain.isEmpty && !hasContent && audioPaths.isEmpty) return null;
+    if (widget.note == null && title.text.trim().isEmpty && plain.isEmpty && !hasContent && audioPaths.isEmpty && backgroundImagePath == null) return null;
     final imagePaths = <String>[];
     for (final op in delta) {
       if (op['insert'] is Map) {
@@ -2418,7 +2708,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     }
     return Note(
       draftId, title.text.trim(), marker + jsonEncode(delta), DateTime.now(), imagePaths,
-      widget.note?.themeColor ?? themeColor, themeTextColor, themeFontFamily, folderId, List.of(audioPaths),
+      widget.note?.themeColor ?? themeColor, themeTextColor, themeFontFamily, folderId, List.of(audioPaths), backgroundImagePath,
     );
   }
 
@@ -2430,7 +2720,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     ]);
     if (!mounted) return;
     setState(() {
-      editorLineSpacing = values[0].clamp(0.8, 2.0).toDouble();
+      editorLineSpacing = values[0].clamp(0.8, 3.0).toDouble();
       editorPageMargin = values[1].clamp(0.0, 48.0).toDouble();
     });
     _applyGlobalLineSpacing();
@@ -2460,8 +2750,8 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
               Slider(
                 value: value,
                 min: 0.8,
-                max: 2.0,
-                divisions: 12,
+                max: 3.0,
+                divisions: 22,
                 label: value.toStringAsFixed(2),
                 onChanged: (next) => refreshDialog(() => value = next),
               ),
@@ -2515,15 +2805,29 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   }
 
   Widget _toolbarButtonSurface(Widget child) {
+    // Every toolbar action is anchored to the same fixed 48x48 hit area.
+    // The parent row may resize, but the button surface and its icon never
+    // inherit that changing width or alignment.
     return SizedBox(
       width: 48,
       height: 48,
-      child: Material(
-        color: Color(themeColor),
-        child: Center(
-          child: IconTheme.merge(
-            data: const IconThemeData(color: Colors.black),
-            child: child,
+      child: Center(
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Material(
+            color: Color(themeColor),
+            child: ClipRect(
+              child: Center(
+                child: ScrollConfiguration(
+                  behavior: const _NoDragToolbarScrollBehavior(),
+                  child: IconTheme.merge(
+                    data: const IconThemeData(color: Colors.black, size: 24),
+                    child: child,
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -2531,26 +2835,93 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   }
 
   Widget _buildToolbarControl(String tool) {
+    // Keep Quill's own color-picker implementation (including its full
+    // palette and selection-formatting behavior), but mount it directly in
+    // our fixed 48x48 slot instead of embedding a whole QuillSimpleToolbar.
+    if (tool == 'color' || tool == 'backgroundColor') {
+      return _toolbarButtonSurface(
+        quill.QuillToolbarColorButton(
+          controller: controller,
+          isBackground: tool == 'backgroundColor',
+          options: quill.QuillToolbarColorButtonOptions(
+            iconData: tool == 'color'
+                ? Icons.format_color_text_rounded
+                : Icons.format_color_fill_rounded,
+            tooltip: tool == 'color' ? 'رنگ متن' : 'رنگ پس‌زمینه متن',
+          ),
+        ),
+      );
+    }
+
+    // Alignment actions use plain fixed-size IconButtons. The formatting
+    // attributes and selected-text behavior remain the same as before.
+    final alignmentButtons = <String, Widget>{
+      'alignRight': IconButton(
+        tooltip: 'راست‌چین',
+        onPressed: () => controller.formatSelection(
+          quill.Attribute.fromKeyValue('align', 'right'),
+        ),
+        icon: const Icon(Icons.format_align_right_rounded, color: Colors.black),
+      ),
+      'alignCenter': IconButton(
+        tooltip: 'وسط‌چین',
+        onPressed: () => controller.formatSelection(
+          quill.Attribute.fromKeyValue('align', 'center'),
+        ),
+        icon: const Icon(Icons.format_align_center_rounded, color: Colors.black),
+      ),
+      'alignLeft': IconButton(
+        tooltip: 'چپ‌چین',
+        onPressed: () => controller.formatSelection(
+          quill.Attribute.fromKeyValue('align', 'left'),
+        ),
+        icon: const Icon(Icons.format_align_left_rounded, color: Colors.black),
+      ),
+    };
+    if (alignmentButtons.containsKey(tool)) {
+      return _toolbarButtonSurface(alignmentButtons[tool]!);
+    }
+
+    // These controls must not be hosted by QuillSimpleToolbar: its internal
+    // layout was allowing their icons to drift inside the surrounding slot.
+    if (tool == 'theme') {
+      return _toolbarButtonSurface(
+        IconButton(
+          tooltip: 'انتخاب تم',
+          onPressed: selectEditorTheme,
+          icon: const Icon(Icons.palette_rounded, color: Colors.black),
+        ),
+      );
+    }
+    if (tool == 'pageMargin') {
+      return _toolbarButtonSurface(
+        IconButton(
+          tooltip: 'فاصله از حاشیه صفحه',
+          onPressed: _showPageMarginSettings,
+          icon: const Icon(Icons.padding_rounded, color: Colors.black),
+        ),
+      );
+    }
+    if (tool == 'listNumbers') {
+      return _toolbarButtonSurface(
+        quill.QuillToolbarToggleStyleButton(
+          controller: controller,
+          attribute: quill.Attribute.ol,
+          options: const quill.QuillToolbarToggleStyleButtonOptions(
+            iconData: Icons.format_list_numbered_rounded,
+            tooltip: 'فهرست شماره‌دار',
+            iconSize: 24,
+            iconButtonFactor: 1,
+          ),
+        ),
+      );
+    }
+
     final customOptions = <String, quill.QuillToolbarCustomButtonOptions>{
       'pageMargin': quill.QuillToolbarCustomButtonOptions(
         icon: const Icon(Icons.padding_rounded, color: Colors.black),
         tooltip: 'فاصله از حاشیه صفحه',
         onPressed: _showPageMarginSettings,
-      ),
-      'alignRight': quill.QuillToolbarCustomButtonOptions(
-        icon: const Icon(Icons.format_align_right_rounded, color: Colors.black),
-        tooltip: 'راست‌چین',
-        onPressed: () => controller.formatSelection(quill.Attribute.fromKeyValue('align', 'right')),
-      ),
-      'alignCenter': quill.QuillToolbarCustomButtonOptions(
-        icon: const Icon(Icons.format_align_center_rounded, color: Colors.black),
-        tooltip: 'وسط‌چین',
-        onPressed: () => controller.formatSelection(quill.Attribute.fromKeyValue('align', 'center')),
-      ),
-      'alignLeft': quill.QuillToolbarCustomButtonOptions(
-        icon: const Icon(Icons.format_align_left_rounded, color: Colors.black),
-        tooltip: 'چپ‌چین',
-        onPressed: () => controller.formatSelection(quill.Attribute.fromKeyValue('align', 'left')),
       ),
       'horizontalRule': quill.QuillToolbarCustomButtonOptions(
         icon: const Icon(Icons.horizontal_rule_rounded, color: Colors.black),
@@ -2586,8 +2957,8 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
           showLineHeightButton: false,
           showStrikeThrough: false,
           showInlineCode: false,
-          showColorButton: tool == 'color',
-          showBackgroundColorButton: tool == 'backgroundColor',
+          showColorButton: false,
+          showBackgroundColorButton: false,
           showClearFormat: false,
           showAlignmentButtons: false,
           showLeftAlignment: false,
@@ -2595,7 +2966,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
           showRightAlignment: false,
           showJustifyAlignment: false,
           showHeaderStyle: false,
-          showListNumbers: tool == 'listNumbers',
+          showListNumbers: false,
           showListBullets: false,
           showListCheck: false,
           showCodeBlock: false,
@@ -2662,87 +3033,134 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildUndoButton() {
-    return _toolbarButtonSurface(
-      IconButton(
-        tooltip: 'بازگشت',
-        onPressed: controller.undo,
-        icon: const Icon(Icons.undo_rounded, color: Colors.black),
-      ),
-    );
-  }
-
-  Widget _buildRedoButton() {
-    return _toolbarButtonSurface(
-      IconButton(
-        tooltip: 'انجام دوباره',
-        onPressed: controller.redo,
-        icon: const Icon(Icons.redo_rounded, color: Colors.black),
-      ),
-    );
-  }
-
-  Widget _buildAddImageButton() {
-    return _toolbarButtonSurface(
-      IconButton(
-        tooltip: 'افزودن تصویر',
-        onPressed: addImage,
-        icon: const Icon(Icons.add_photo_alternate_rounded, color: Colors.black),
-      ),
-    );
-  }
-
   Widget _buildEditorToolbar() {
+    // Both toolbar rows use the note's background theme.
     final toolbarBackground = Color(themeColor);
     final buttonStyle = ButtonStyle(
+      alignment: Alignment.center,
       backgroundColor: WidgetStatePropertyAll(toolbarBackground),
-      foregroundColor: const WidgetStatePropertyAll(Colors.black),
-      overlayColor: WidgetStatePropertyAll(Colors.black.withValues(alpha: 0.08)),
+      foregroundColor: Color(themeTextColor) == Colors.transparent
+          ? const WidgetStatePropertyAll(Colors.black)
+          : WidgetStatePropertyAll(Color(themeTextColor)),
+      overlayColor: const WidgetStatePropertyAll(Colors.transparent),
       minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
       maximumSize: const WidgetStatePropertyAll(Size(48, 48)),
+      fixedSize: const WidgetStatePropertyAll(Size(48, 48)),
       padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+      visualDensity: VisualDensity.standard,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      splashFactory: NoSplash.splashFactory,
+      animationDuration: Duration.zero,
       shape: WidgetStatePropertyAll(
         RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
     );
     final toolbarTheme = Theme.of(context).copyWith(
-      iconTheme: const IconThemeData(color: Colors.black),
+      iconTheme: IconThemeData(color: Color(themeTextColor)),
       iconButtonTheme: IconButtonThemeData(style: buttonStyle),
       popupMenuTheme: PopupMenuThemeData(color: toolbarBackground),
     );
+
+    // The expanded tools use a wrapping layout instead of a horizontal
+    // ListView. This removes drag/scroll hit-test boundaries between controls
+    // and keeps every revealed tool visible above the fixed primary strip.
+    Widget expandedToolsPanel(List<Widget> controls) {
+      return SizedBox(
+        width: double.infinity,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          child: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Wrap(
+              alignment: WrapAlignment.spaceEvenly,
+              runAlignment: WrapAlignment.center,
+              spacing: 0,
+              runSpacing: 0,
+              children: controls,
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Use plain IconButtons in the primary strip instead of nesting
+    // QuillSimpleToolbar. Quill's internal layout can impose its own button
+    // constraints and cause apparent icon drift inside otherwise fixed slots.
+    // The parent Row gives each of these five controls one equal-width slot.
+    // Undo, redo, and image insertion are implemented directly in this fixed primary strip.
+    final primaryControls = <Widget>[
+      IconButton(
+        tooltip: 'درج خط افقی',
+        onPressed: insertHorizontalRule,
+        icon: const Icon(Icons.horizontal_rule_rounded, color: Colors.black),
+      ),
+      IconButton(
+        tooltip: 'بازگشت',
+        onPressed: controller.undo,
+        icon: const Icon(Icons.undo_rounded, color: Colors.black),
+      ),
+      IconButton(
+        tooltip: 'انجام دوباره',
+        onPressed: controller.redo,
+        icon: const Icon(Icons.redo_rounded, color: Colors.black),
+      ),
+      IconButton(
+        tooltip: 'افزودن تصویر',
+        onPressed: addImage,
+        icon: const Icon(Icons.add_photo_alternate_rounded, color: Colors.black),
+      ),
+      IconButton(
+        tooltip: _showAdditionalToolbar ? 'بستن ابزارهای بیشتر' : 'ابزارهای بیشتر',
+        onPressed: () => setState(
+          () => _showAdditionalToolbar = !_showAdditionalToolbar,
+        ),
+        icon: Icon(
+          _showAdditionalToolbar
+              ? Icons.keyboard_arrow_down_rounded
+              : Icons.keyboard_arrow_up_rounded,
+          color: Colors.black,
+        ),
+      ),
+    ];
+
+    // Keep all existing secondary editor tools available in a dedicated row.
+    // This row remains open after a tool is selected and closes only when the
+    // fifth primary control is tapped again.
+    final additionalControls = <Widget>[
+      _buildLineSpacingButton(),
+      _buildFontSizeButton(),
+      _buildFontFamilyButton(),
+      for (final tool in defaultToolbarOrder) _buildToolbarControl(tool),
+    ];
 
     return Theme(
       data: toolbarTheme,
       child: Material(
         color: toolbarBackground,
-        child: SizedBox(
-          width: double.infinity,
-          height: 48,
-          child: Directionality(
-            textDirection: TextDirection.rtl,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              reverse: false,
-              primary: false,
-              physics: const ClampingScrollPhysics(
-                parent: AlwaysScrollableScrollPhysics(),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_showAdditionalToolbar)
+              expandedToolsPanel(additionalControls),
+            // The five primary actions always occupy equal fifths of the
+            // available screen width; this strip stays directly above the IME.
+            SizedBox(
+              height: 52,
+              width: double.infinity,
+              child: Row(
+                textDirection: TextDirection.rtl,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final control in primaryControls)
+                    Expanded(
+                      child: SizedBox.expand(
+                        child: Center(child: control),
+                      ),
+                    ),
+                ],
               ),
-              dragStartBehavior: DragStartBehavior.down,
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              children: [
-              // Keep the horizontal-rule control at the far right, before Undo.
-              _buildToolbarControl('horizontalRule'),
-              _buildUndoButton(),
-              _buildRedoButton(),
-              _buildAddImageButton(),
-              _buildLineSpacingButton(),
-              _buildFontSizeButton(),
-              _buildFontFamilyButton(),
-                for (final tool in defaultToolbarOrder)
-                  _buildToolbarControl(tool),
-              ],
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -2797,16 +3215,40 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   Widget build(BuildContext context) => Directionality(
     textDirection: TextDirection.rtl,
     child: Scaffold(
+      resizeToAvoidBottomInset: true,
       appBar: AppBar(actions: [
+        IconButton(
+          tooltip: 'گزینه‌های یادداشت',
+          icon: const Icon(Icons.more_vert),
+          onPressed: () {
+            final draft = _buildNote();
+            if (draft != null) widget.onShowNoteMenu(draft, save);
+          },
+        ),
         if (widget.searchQuery != null && _searchPositions.isNotEmpty) ...[
           IconButton(tooltip: 'نتیجه قبلی', onPressed: _searchPositionIndex > 0 ? () => _moveSearchOccurrence(-1) : null, icon: const Icon(Icons.keyboard_arrow_up)),
           Center(child: Text('${_searchPositionIndex + 1} / ${_searchPositions.length}')),
           IconButton(tooltip: 'نتیجه بعدی', onPressed: _searchPositionIndex < _searchPositions.length - 1 ? () => _moveSearchOccurrence(1) : null, icon: const Icon(Icons.keyboard_arrow_down)),
         ],
-        IconButton(onPressed: save, tooltip: 'ذخیره', icon: const Icon(Icons.save_rounded)),
       ]),
-      backgroundColor: Color(themeColor),
+      backgroundColor: Colors.transparent,
       body: Column(children: [
+        Expanded(
+          child: Container(
+        decoration: BoxDecoration(
+          color: Color(themeColor),
+          image: backgroundImagePath != null && File(backgroundImagePath!).existsSync()
+              ? DecorationImage(
+                  image: FileImage(File(backgroundImagePath!)),
+                  fit: BoxFit.cover,
+                  colorFilter: ColorFilter.mode(
+                    Colors.black.withValues(alpha: 0.12),
+                    BlendMode.darken,
+                  ),
+                )
+              : null,
+        ),
+        child: Column(children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(children: [
@@ -2828,8 +3270,6 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
             ]),
           ),
           const SizedBox(height: 4),
-          _buildEditorToolbar(),
-          const Divider(height: 1),
           Expanded(
             child: quill.QuillEditor.basic(
               controller: controller,
@@ -2882,7 +3322,19 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
               ),
             ),
         ]),
-      ),
+          ),
+        ),
+        // The editor body is resized by Scaffold for the IME. Keeping the
+        // toolbar inside that resized body docks it immediately above the
+        // keyboard instead of relying on bottomNavigationBar positioning.
+        if (MediaQuery.viewInsetsOf(context).bottom > 0)
+          SafeArea(
+            top: false,
+            bottom: false,
+            child: _buildEditorToolbar(),
+          ),
+      ]),
+    ),
   );
 }
 
@@ -2980,3 +3432,6 @@ class DrawingPainter extends CustomPainter{
   @override
   bool shouldRepaint(covariant DrawingPainter old)=>true;
 }
+// CI trigger: build the latest integrated editor and note-card changes.
+
+// CI trigger: build the rounded bottom action buttons.
