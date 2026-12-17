@@ -3001,22 +3001,23 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       popupMenuTheme: PopupMenuThemeData(color: toolbarBackground),
     );
 
-    Widget scrollableToolbarRow(List<Widget> controls) {
+    // The expanded tools use a wrapping layout instead of a horizontal
+    // ListView. This removes drag/scroll hit-test boundaries between controls
+    // and keeps every revealed tool visible above the fixed primary strip.
+    Widget expandedToolsPanel(List<Widget> controls) {
       return SizedBox(
         width: double.infinity,
-        height: 48,
-        child: Directionality(
-          textDirection: TextDirection.rtl,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            reverse: false,
-            primary: false,
-            physics: const ClampingScrollPhysics(
-              parent: AlwaysScrollableScrollPhysics(),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          child: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Wrap(
+              alignment: WrapAlignment.spaceEvenly,
+              runAlignment: WrapAlignment.center,
+              spacing: 0,
+              runSpacing: 0,
+              children: controls,
             ),
-            dragStartBehavior: DragStartBehavior.down,
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            children: controls,
           ),
         ),
       );
@@ -3061,7 +3062,9 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (_showAdditionalToolbar)
-              scrollableToolbarRow(additionalControls),
+              expandedToolsPanel(additionalControls),
+            // The five primary actions always occupy equal fifths of the
+            // available screen width; this strip stays directly above the IME.
             SizedBox(
               height: 52,
               width: double.infinity,
@@ -3070,6 +3073,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                 children: [
                   for (final control in primaryControls)
                     Expanded(
+                      flex: 1,
                       child: Center(child: control),
                     ),
                 ],
@@ -3242,11 +3246,10 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
           ? Material(
               color: Color(themeColor),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _buildEditorToolbar(),
-                ],
+              child: SafeArea(
+                top: false,
+                bottom: false,
+                child: _buildEditorToolbar(),
               ),
             )
           : null,
