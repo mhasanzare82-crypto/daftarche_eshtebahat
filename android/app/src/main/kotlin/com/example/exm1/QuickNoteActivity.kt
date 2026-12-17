@@ -95,6 +95,7 @@ class QuickNoteActivity : Activity() {
         val body = editor.text.toString().trim()
         if (body.isEmpty()) {
             Toast.makeText(this, "اول متن یادداشت رو بنویس", Toast.LENGTH_SHORT).show()
+            onFinished()
             return
         }
         try {
@@ -258,8 +259,10 @@ class QuickNoteActivity : Activity() {
                         }
                     }
                 }
-                previousBody.isNotBlank() -> {
-                    operations.put(JSONObject().put("insert", previousBody))
+                previousBody.isNotBlank() || (legacyImages?.length() ?: 0) > 0 -> {
+                    if (previousBody.isNotBlank()) {
+                        operations.put(JSONObject().put("insert", previousBody))
+                    }
                     if (legacyImages != null) {
                         for (i in 0 until legacyImages.length()) {
                             val imagePath = legacyImages.optString(i)
