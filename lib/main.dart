@@ -200,6 +200,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   final textColorPalette=<int>[];
   bool showPinnedOnly=false;
   bool fullCardPreview = false;
+  bool showSmartQuoteCard = true;
   bool isSearchExpanded=false;
   final noteBackgroundColors=<String, int>{};
   bool globalThemeApplied = false;
@@ -293,6 +294,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       final loadedAppFontFamily = await repository.loadAppInterfaceFontFamily();
       final loadedAppTheme = await repository.loadAppTheme();
       final loadedFullCardPreview = await repository.loadFullCardPreview();
+      final loadedSmartQuoteCardEnabled = await repository.loadSmartQuoteCardEnabled();
       final loadedGlobalThemeApplied = await repository.loadGlobalThemeApplied();
       notes.addAll(loadedNotes);
       featuredNote = _randomNote(loadedNotes);
@@ -303,6 +305,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       pinnedNoteIds.addAll(loadedPinnedNoteIds);
       pinnedFolderIds.addAll(loadedPinnedFolderIds);
       fullCardPreview = loadedFullCardPreview;
+      showSmartQuoteCard = loadedSmartQuoteCardEnabled;
       globalThemeApplied = loadedGlobalThemeApplied;
       textColorPalette.addAll(loadedTextColorPalette);
       for (final entry in customFonts.entries) {
@@ -495,6 +498,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
           initialTextColorPalette:List<int>.of(textColorPalette),
           initialAppFontFamily:appInterfaceFontFamily.value,
           initialAppThemeName:appThemeName.value,
+          initialShowSmartQuoteCard:showSmartQuoteCard,
           onAddCustomFont:() async {
             await addCustomFont();
             return customFonts.keys.toList();
@@ -508,12 +512,14 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         randomThemeNames..clear()..addAll(result.randomThemeNames);
         textColorPalette..clear()..addAll(result.textColorPalette);        appInterfaceFontFamily.value = result.appFontFamily;
         appThemeName.value = result.appThemeName;
+        showSmartQuoteCard = result.showSmartQuoteCard;
       });
       await persistThemes();
       await repository.saveRandomThemeNames(randomThemeNames.toList());
       await repository.saveTextColorPalette(textColorPalette);
       await repository.saveAppInterfaceFontFamily(result.appFontFamily);
       await repository.saveAppTheme(result.appThemeName);
+      await repository.saveSmartQuoteCardEnabled(result.showSmartQuoteCard);
       await HomeWidgetSync.refresh();
     }
   }
@@ -1594,7 +1600,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         ],
       ),
       body:SafeArea(child:Column(children:[
-        if(!loading && featuredNote != null)
+        if(!loading && showSmartQuoteCard && featuredNote != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
             child: Builder(builder: (context) {
