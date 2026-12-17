@@ -1,15 +1,6 @@
-name: Integration APK Build
+name: Integration APK Build (manual only)
 
 on:
-  push:
-    branches:
-      - integration/build-all-recent-changes
-    paths:
-      - 'lib/**'
-      - 'pubspec.yaml'
-      - 'pubspec.lock'
-      - 'android/**'
-      - '.github/workflows/**'
   workflow_dispatch:
 
 permissions:
