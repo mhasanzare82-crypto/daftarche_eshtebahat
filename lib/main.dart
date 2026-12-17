@@ -2890,8 +2890,8 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
           showSuperscript: false,
           // Quill renders its own toolbar surface; set its background explicitly
           // so it cannot cover the theme-colored surface behind this control.
-          color: Color(themeTextColor),
-          decoration: BoxDecoration(color: Color(themeTextColor)),
+          color: Color(themeColor),
+          decoration: BoxDecoration(color: Color(themeColor)),
         ),
       ),
     );
@@ -2901,7 +2901,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     return _toolbarButtonSurface(
       PopupMenuButton<String>(
         tooltip: 'اندازه فونت',
-        color: Color(themeTextColor),
+        color: Color(themeColor),
         icon: const Icon(Icons.format_size_rounded, color: Colors.black),
         onSelected: (size) {
           controller.formatSelection(quill.Attribute.fromKeyValue('size', size));
@@ -2919,7 +2919,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     return _toolbarButtonSurface(
       PopupMenuButton<String>(
         tooltip: 'نوع فونت',
-        color: Color(themeTextColor),
+        color: Color(themeColor),
         icon: const Icon(Icons.font_download_rounded, color: Colors.black),
         onSelected: (family) {
           controller.formatSelection(quill.Attribute.fromKeyValue('font', family));
