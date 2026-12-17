@@ -7,7 +7,8 @@ class ThemeManagerResult {
   final List<int> textColorPalette;
   final String appFontFamily;
   final String appThemeName;
-  const ThemeManagerResult(this.themes, this.randomThemeNames, this.textColorPalette, this.appFontFamily, this.appThemeName);
+  final bool showSmartQuoteCard;
+  const ThemeManagerResult(this.themes, this.randomThemeNames, this.textColorPalette, this.appFontFamily, this.appThemeName, this.showSmartQuoteCard);
 }
 
 class ThemeManagerPage extends StatefulWidget {
@@ -17,6 +18,7 @@ class ThemeManagerPage extends StatefulWidget {
   final List<int> initialTextColorPalette;
   final String initialAppFontFamily;
   final String initialAppThemeName;
+  final bool initialShowSmartQuoteCard;
   final Future<List<String>> Function()? onAddCustomFont;
   const ThemeManagerPage({
     super.key,
@@ -26,6 +28,7 @@ class ThemeManagerPage extends StatefulWidget {
     this.initialTextColorPalette = const [],
     this.initialAppFontFamily = 'sans-serif',
     this.initialAppThemeName = 'دودی',
+    this.initialShowSmartQuoteCard = true,
     this.onAddCustomFont,
   });
   @override
@@ -38,6 +41,7 @@ class _ThemeManagerPageState extends State<ThemeManagerPage> {
   late List<int> textColorPalette;
   late String appFontFamily;
   late String appThemeName;
+  late bool showSmartQuoteCard;
   double hue = 220, saturation = .06, brightness = .78;
   bool addingFonts = false;
   static const builtInFonts = ['Estedad'];
@@ -50,6 +54,7 @@ class _ThemeManagerPageState extends State<ThemeManagerPage> {
     textColorPalette = [...widget.initialTextColorPalette];
     appFontFamily = widget.initialAppFontFamily;
     appThemeName = widget.initialAppThemeName;
+    showSmartQuoteCard = widget.initialShowSmartQuoteCard;
   }
 
   Color get selectedColor => HSVColor.fromAHSV(1, hue, saturation, brightness).toColor();
@@ -148,6 +153,15 @@ class _ThemeManagerPageState extends State<ThemeManagerPage> {
               ],
               onChanged: (value) { if (value != null) setState(() => appThemeName = value); },
             ),
+            const SizedBox(height: 8),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              secondary: const Icon(Icons.format_quote_rounded),
+              title: const Text('باکس هوشمند / نقل‌قول'),
+              subtitle: const Text('نمایش یا پنهان‌کردن باکس نقل‌قول در صفحه اصلی'),
+              value: showSmartQuoteCard,
+              onChanged: (value) => setState(() => showSmartQuoteCard = value),
+            ),
             const SizedBox(height: 22),
             const Divider(),
             const SizedBox(height: 12),
@@ -229,7 +243,7 @@ class _ThemeManagerPageState extends State<ThemeManagerPage> {
             FilledButton.icon(
               onPressed: () {
                 final names = palette.map((item) => item.name).toList();
-                Navigator.pop(context, ThemeManagerResult([...palette], names, [...textColorPalette], appFontFamily, appThemeName));
+                Navigator.pop(context, ThemeManagerResult([...palette], names, [...textColorPalette], appFontFamily, appThemeName, showSmartQuoteCard));
               },
               icon: const Icon(Icons.save_outlined),
               label: const Text('ذخیره تنظیمات'),

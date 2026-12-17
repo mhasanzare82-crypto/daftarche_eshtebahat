@@ -111,6 +111,7 @@ class NotebookRepository {
   }
 
   static const _fullCardPreviewKey = 'notebook_full_card_preview';
+  static const _smartQuoteCardEnabledKey = 'notebook_smart_quote_card_enabled';
 
   Future<bool> loadFullCardPreview() async {
     final prefs = await SharedPreferences.getInstance();
@@ -121,6 +122,19 @@ class NotebookRepository {
     final prefs = await SharedPreferences.getInstance();
     if (!await prefs.setBool(_fullCardPreviewKey, value)) {
       throw StateError('Unable to persist full card preview setting');
+    }
+  }
+
+  Future<bool> loadSmartQuoteCardEnabled() async {
+    final prefs = await SharedPreferences.getInstance();
+    // Keep the existing smart quote card visible for users who have not changed this setting.
+    return prefs.getBool(_smartQuoteCardEnabledKey) ?? true;
+  }
+
+  Future<void> saveSmartQuoteCardEnabled(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setBool(_smartQuoteCardEnabledKey, value)) {
+      throw StateError('Unable to persist smart quote card setting');
     }
   }
 
