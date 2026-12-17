@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feature/quick-note-title-selection-integration
+      - fix/editor-toolbar-color-alignment-slots
   workflow_dispatch:
 
 permissions:
