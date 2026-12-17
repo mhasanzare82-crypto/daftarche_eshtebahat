@@ -2882,6 +2882,41 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       return _toolbarButtonSurface(alignmentButtons[tool]!);
     }
 
+    // These controls must not be hosted by QuillSimpleToolbar: its internal
+    // layout was allowing their icons to drift inside the surrounding slot.
+    if (tool == 'theme') {
+      return _toolbarButtonSurface(
+        IconButton(
+          tooltip: 'انتخاب تم',
+          onPressed: selectEditorTheme,
+          icon: const Icon(Icons.palette_rounded, color: Colors.black),
+        ),
+      );
+    }
+    if (tool == 'pageMargin') {
+      return _toolbarButtonSurface(
+        IconButton(
+          tooltip: 'فاصله از حاشیه صفحه',
+          onPressed: _showPageMarginSettings,
+          icon: const Icon(Icons.padding_rounded, color: Colors.black),
+        ),
+      );
+    }
+    if (tool == 'listNumbers') {
+      return _toolbarButtonSurface(
+        quill.QuillToolbarToggleStyleButton(
+          controller: controller,
+          attribute: quill.Attribute.ol,
+          options: const quill.QuillToolbarToggleStyleButtonOptions(
+            iconData: Icons.format_list_numbered_rounded,
+            tooltip: 'فهرست شماره‌دار',
+            iconSize: 24,
+            iconButtonFactor: 1,
+          ),
+        ),
+      );
+    }
+
     final customOptions = <String, quill.QuillToolbarCustomButtonOptions>{
       'pageMargin': quill.QuillToolbarCustomButtonOptions(
         icon: const Icon(Icons.padding_rounded, color: Colors.black),
@@ -2931,7 +2966,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
           showRightAlignment: false,
           showJustifyAlignment: false,
           showHeaderStyle: false,
-          showListNumbers: tool == 'listNumbers',
+          showListNumbers: false,
           showListBullets: false,
           showListCheck: false,
           showCodeBlock: false,
