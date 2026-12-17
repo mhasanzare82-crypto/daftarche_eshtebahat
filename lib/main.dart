@@ -652,7 +652,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         ? availableFonts[Random().nextInt(availableFonts.length)]
         : selected.fontFamily;
     final initialTheme = NoteTheme(selected.name, selected.backgroundColor, selected.textColor, selectedFont);
-    final result=await Navigator.push<Note>(context,MaterialPageRoute(builder:(_)=>EditorPage(note:note,searchQuery:searchQuery,themes:themes,customFonts:customFonts.keys.toList(),previousTitles:notes.map((item)=>item.title.trim()).where((value)=>value.isNotEmpty).toSet().toList(),existingNotes:List<Note>.of(notes),initialTheme:initialTheme,initialFolderId:note?.folderId??selectedFolderId,backgroundColorOverride:note == null ? null : _backgroundColorFor(note),onAutoSave:(draft) async { if(!mounted)return; setState(() { final i=notes.indexWhere((n)=>n.id==draft.id); if(i<0){notes.add(draft);}else{notes[i]=draft;} }); await persist(); })));
+    final result=await Navigator.push<Note>(context,MaterialPageRoute(builder:(_)=>EditorPage(note:note,searchQuery:searchQuery,themes:themes,customFonts:customFonts.keys.toList(),previousTitles:notes.map((item)=>item.title.trim()).where((value)=>value.isNotEmpty).toSet().toList(),existingNotes:List<Note>.of(notes),initialTheme:initialTheme,initialFolderId:note?.folderId??selectedFolderId,backgroundColorOverride:note == null ? null : _backgroundColorFor(note),onAutoSave:(draft) async { if(!mounted)return; setState(() { final i=notes.indexWhere((n)=>n.id==draft.id); if(i<0){notes.add(draft);}else{notes[i]=draft;} }); await persist(); },onShowNoteMenu:(draft,onSave)=>showNoteMenu(draft,onSave:onSave))));
     if(result==null){_refreshFeaturedNote();return;}
     setState(() { final i=notes.indexWhere((n)=>n.id==result.id); if(i<0){notes.add(result);}else{notes[i]=result;} if(featuredNote?.id==result.id)featuredNote=result; });
     await persist();
@@ -1508,9 +1508,11 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     }
   }
 
-  void showNoteMenu(Note note) {
+  void showNoteMenu(Note note, {Future<void> Function()? onSave}) {
     showModalBottomSheet<void>(context: context, builder: (sheetContext) =>
       Directionality(textDirection: TextDirection.rtl, child: SafeArea(child: Wrap(children: [
+        if (onSave != null)
+          ListTile(leading: const Icon(Icons.save_outlined), title: const Text('ذخیره یادداشت'), onTap: () { Navigator.pop(sheetContext); onSave(); }),
         ListTile(leading: Icon(pinnedNoteIds.contains(note.id) ? Icons.push_pin : Icons.push_pin_outlined),
           title: Text(pinnedNoteIds.contains(note.id) ? 'برداشتن سنجاق یادداشت' : 'سنجاق کردن یادداشت'),
           onTap: () { Navigator.pop(sheetContext); togglePinnedNote(note); }),
@@ -2119,6 +2121,7 @@ class EditorPage extends StatefulWidget {
   final Note? note;
   final String? searchQuery;
   final Future<void> Function(Note note) onAutoSave;
+  final void Function(Note note, Future<void> Function() onSave) onShowNoteMenu;
   final List<NoteTheme> themes;
   final List<String> customFonts;
   final List<String> previousTitles;
@@ -2126,7 +2129,7 @@ class EditorPage extends StatefulWidget {
   final NoteTheme initialTheme;
   final String? initialFolderId;
   final int? backgroundColorOverride;
-  const EditorPage({super.key,this.note,this.searchQuery,required this.themes,required this.customFonts,required this.previousTitles,required this.existingNotes,required this.initialTheme,required this.onAutoSave, this.initialFolderId, this.backgroundColorOverride});
+  const EditorPage({super.key,this.note,this.searchQuery,required this.themes,required this.customFonts,required this.previousTitles,required this.existingNotes,required this.initialTheme,required this.onAutoSave,required this.onShowNoteMenu, this.initialFolderId, this.backgroundColorOverride});
   @override
   State<EditorPage> createState()=>_EditorPageState();
 }
@@ -2751,7 +2754,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       width: 48,
       height: 48,
       child: Material(
-        color: Color(themeColor),
+        color: Color(themeTextColor),
         child: Center(
           child: IconTheme.merge(
             data: const IconThemeData(color: Colors.black),
@@ -2842,8 +2845,8 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
           showSuperscript: false,
           // Quill renders its own toolbar surface; set its background explicitly
           // so it cannot cover the theme-colored surface behind this control.
-          color: Color(themeColor),
-          decoration: BoxDecoration(color: Color(themeColor)),
+          color: Color(themeTextColor),
+          decoration: BoxDecoration(color: Color(themeTextColor)),
         ),
       ),
     );
@@ -2853,7 +2856,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     return _toolbarButtonSurface(
       PopupMenuButton<String>(
         tooltip: 'اندازه فونت',
-        color: Color(themeColor),
+        color: Color(themeTextColor),
         icon: const Icon(Icons.format_size_rounded, color: Colors.black),
         onSelected: (size) {
           controller.formatSelection(quill.Attribute.fromKeyValue('size', size));
@@ -2871,7 +2874,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     return _toolbarButtonSurface(
       PopupMenuButton<String>(
         tooltip: 'نوع فونت',
-        color: Color(themeColor),
+        color: Color(themeTextColor),
         icon: const Icon(Icons.font_download_rounded, color: Colors.black),
         onSelected: (family) {
           controller.formatSelection(quill.Attribute.fromKeyValue('font', family));
@@ -2925,7 +2928,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   }
 
   Widget _buildEditorToolbar() {
-    final toolbarBackground = Color(themeColor);
+    final toolbarBackground = Color(themeTextColor);
     final buttonStyle = ButtonStyle(
       // Keep every toolbar icon anchored to the exact center of its 48px cell.
       // Pressing a control must not animate, scale, or visually displace its icon.
@@ -3038,6 +3041,14 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     textDirection: TextDirection.rtl,
     child: Scaffold(
       appBar: AppBar(actions: [
+        PopupMenuButton<String>(
+          tooltip: 'گزینه‌های یادداشت',
+          onSelected: (value) {
+            final draft = _buildNote();
+            if (draft != null && value == 'note_menu') widget.onShowNoteMenu(draft, save);
+          },
+          itemBuilder: (_) => const [PopupMenuItem(value: 'note_menu', child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.more_vert), title: Text('مدیریت یادداشت')))],
+        ),
         if (widget.searchQuery != null && _searchPositions.isNotEmpty) ...[
           IconButton(tooltip: 'نتیجه قبلی', onPressed: _searchPositionIndex > 0 ? () => _moveSearchOccurrence(-1) : null, icon: const Icon(Icons.keyboard_arrow_up)),
           Center(child: Text('${_searchPositionIndex + 1} / ${_searchPositions.length}')),
@@ -3082,8 +3093,8 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
             ]),
           ),
           const SizedBox(height: 4),
-          _buildEditorToolbar(),
-          const Divider(height: 1),
+          if (MediaQuery.viewInsetsOf(context).bottom == 0) _buildEditorToolbar(),
+          if (MediaQuery.viewInsetsOf(context).bottom == 0) const Divider(height: 1),
           Expanded(
             child: quill.QuillEditor.basic(
               controller: controller,
@@ -3104,6 +3115,8 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
               ),
             ),
           ),
+          if (MediaQuery.viewInsetsOf(context).bottom > 0) _buildEditorToolbar(),
+          if (MediaQuery.viewInsetsOf(context).bottom > 0) const Divider(height: 1),
           const Divider(height: 1),
           if (audioPaths.isNotEmpty)
             SizedBox(
