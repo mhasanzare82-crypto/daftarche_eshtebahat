@@ -3152,7 +3152,9 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
         ],
       ]),
       backgroundColor: Colors.transparent,
-      body: Container(
+      body: Column(children: [
+        Expanded(
+          child: Container(
         decoration: BoxDecoration(
           color: Color(themeColor),
           image: backgroundImagePath != null && File(backgroundImagePath!).existsSync()
@@ -3240,23 +3242,18 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
               ),
             ),
         ]),
-      ),
-      // Dock the editor controls at the bottom edge of the app viewport.
-      // Scaffold moves this bar directly above the software keyboard when
-      // resizeToAvoidBottomInset is enabled. It is not part of the note scroll.
-      bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
-          ? Material(
-              color: Color(themeColor),
-              child: SizedBox(
-                width: double.infinity,
-                child: SafeArea(
-                  top: false,
-                  bottom: false,
-                  child: _buildEditorToolbar(),
-                ),
-              ),
-            )
-          : null,
+          ),
+        ),
+        // The editor body is resized by Scaffold for the IME. Keeping the
+        // toolbar inside that resized body docks it immediately above the
+        // keyboard instead of relying on bottomNavigationBar positioning.
+        if (MediaQuery.viewInsetsOf(context).bottom > 0)
+          SafeArea(
+            top: false,
+            bottom: false,
+            child: _buildEditorToolbar(),
+          ),
+      ]),
     ),
   );
 }
