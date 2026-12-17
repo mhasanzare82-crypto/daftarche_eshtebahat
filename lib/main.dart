@@ -1965,7 +1965,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   List<int> _searchPositions = [];
   int _searchPositionIndex = 0;
   Note? _appendTarget;
-  double editorLineSpacing = 1.0;
+  double editorLineSpacing = 2.0;
   double editorPageMargin = 14.0;
   static const List<String> defaultToolbarOrder = [
     'color', 'backgroundColor', 'listNumbers', 'pageMargin', 'alignRight',
@@ -2430,7 +2430,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     ]);
     if (!mounted) return;
     setState(() {
-      editorLineSpacing = values[0].clamp(0.8, 2.0).toDouble();
+      editorLineSpacing = values[0].clamp(0.8, 3.0).toDouble();
       editorPageMargin = values[1].clamp(0.0, 48.0).toDouble();
     });
     _applyGlobalLineSpacing();
@@ -2460,8 +2460,8 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
               Slider(
                 value: value,
                 min: 0.8,
-                max: 2.0,
-                divisions: 12,
+                max: 3.0,
+                divisions: 22,
                 label: value.toStringAsFixed(2),
                 onChanged: (next) => refreshDialog(() => value = next),
               ),
