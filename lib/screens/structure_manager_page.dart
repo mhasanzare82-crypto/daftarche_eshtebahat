@@ -75,7 +75,7 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
       builder: (dialogContext) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
-          title: Text('انتقال \${selected.length} موضوع به پوشه'),
+          title: Text('انتقال ${selected.length} موضوع به پوشه'),
           content: SizedBox(
             width: double.maxFinite,
             child: ListView(shrinkWrap: true, children: [
@@ -104,7 +104,7 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
         textDirection: TextDirection.rtl,
         child: AlertDialog(
           title: const Text('حذف گروهی موضوعات'),
-          content: Text('آیا از حذف \${selected.length} موضوع انتخاب‌شده مطمئن هستید؟ این عملیات قابل بازگشت نیست.'),
+          content: Text('آیا از حذف ${selected.length} موضوع انتخاب‌شده مطمئن هستید؟ این عملیات قابل بازگشت نیست.'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('انصراف')),
             FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('حذف')),
@@ -166,7 +166,7 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
         leading: Icon(isUnfiled ? (expanded ? Icons.inbox : Icons.inbox_outlined)
           : (expanded ? Icons.folder_open_outlined : Icons.folder_outlined)),
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: Text('\${notes.length} موضوع'),
+        subtitle: Text('${notes.length} موضوع'),
         onTap: () => setState(() { if (expanded) { _expanded.remove(group); } else { _expanded.add(group); } }),
         trailing: isUnfiled
           ? IconButton(tooltip: 'ایجاد موضوع بدون پوشه',
@@ -192,7 +192,7 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
             TextButton.icon(onPressed: () => _toggleAll(group, notes),
               icon: Icon(allSelected ? Icons.deselect : Icons.select_all),
               label: Text(allSelected ? 'لغو انتخاب همه' : 'انتخاب همه')),
-            const Spacer(), if (selecting) Text('\${_selectedIds.length} انتخاب شده'),
+            const Spacer(), if (selecting) Text('${_selectedIds.length} انتخاب شده'),
           ])),
         if (selecting) Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
           child: Wrap(spacing: 8, children: [
