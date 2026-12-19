@@ -127,14 +127,15 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
     final nextPage =
         selectedPage.clamp(0, normalizedStarts.length - 1).toInt();
 
-    if (layoutChanged || nextPage != _currentPage) {
+    final pageChanged = nextPage != _currentPage;
+    if (layoutChanged || pageChanged) {
       setState(() {
         _pageStarts = List.unmodifiable(normalizedStarts);
         _pageScrollOffsets = List.unmodifiable(normalizedOffsets);
         _currentPage = nextPage;
       });
 
-      if (layoutChanged || nextPage != _currentPage) {
+      if (layoutChanged || pageChanged) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _jumpToPage(_currentPage);
         });
@@ -248,7 +249,16 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
         (_currentPage + delta).clamp(0, _pageStarts.length - 1).toInt();
     if (next == _currentPage) return;
 
+    final destinationOffset = _pageStarts[next]
+        .clamp(0, widget.controller.document.length - 1)
+        .toInt();
     setState(() => _currentPage = next);
+
+    // Keep the active insertion point on the page the user just opened.
+    widget.controller.updateSelection(
+      TextSelection.collapsed(offset: destinationOffset),
+      quill.ChangeSource.local,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _jumpToPage(next);
