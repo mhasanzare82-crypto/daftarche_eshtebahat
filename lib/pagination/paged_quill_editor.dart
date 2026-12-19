@@ -150,8 +150,11 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
   }
 
   void _jumpToPage(int index, [dynamic renderOverride]) {
-    if (!_scrollController.hasClients || index < 0 ||
-        index >= _pageStarts.length) return;
+    if (!_scrollController.hasClients ||
+        index < 0 ||
+        index >= _pageStarts.length) {
+      return;
+    }
     final render = renderOverride ?? _editorKey.currentState?.renderEditor;
     if (render == null) return;
     final rect = render.getLocalRectForCaret(
