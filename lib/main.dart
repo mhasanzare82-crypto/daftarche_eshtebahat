@@ -91,6 +91,21 @@ int _noteImageCount(Note note) {
   return note.images.length + embeddedImages;
 }
 
+/// Estimates printed pages from the note's text and images.
+/// The editor currently has no layout-measurement pagination engine, so this
+/// stable estimate avoids claiming pixel-perfect page breaks.
+int _notePageCount(Note note) {
+  final plainText = _notePlainText(note.body).trim();
+  final wordCount = _noteWordCount(note.body);
+  final imageCount = _noteImageCount(note);
+  if (plainText.isEmpty && imageCount == 0) return 1;
+
+  // A typical A4 page holds roughly 350 words at the default editor scale.
+  // Images are counted as a fraction of a page because their rendered sizes vary.
+  final pageUnits = (wordCount / 350) + (imageCount * 0.35);
+  return pageUnits.ceil().clamp(1, 999);
+}
+
 String _formatNoteCardDate(DateTime value) {
   final now = DateTime.now();
   final edited = value.toLocal();
@@ -2031,6 +2046,17 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                                     const SizedBox(width: 4),
                                     Text(
                                       'عکس: ${_toPersianDigits(_noteImageCount(n))}',
+                                      style: TextStyle(fontSize: 10, color: Color(n.themeTextColor).withValues(alpha: 0.78), fontFamily: appInterfaceFontFamily.value),
+                                    ),
+                                  ],
+                                ),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.auto_stories_outlined, size: 12, color: Color(n.themeTextColor).withValues(alpha: 0.72)),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      'صفحات: ${_toPersianDigits(_notePageCount(n))}',
                                       style: TextStyle(fontSize: 10, color: Color(n.themeTextColor).withValues(alpha: 0.78), fontFamily: appInterfaceFontFamily.value),
                                     ),
                                   ],
