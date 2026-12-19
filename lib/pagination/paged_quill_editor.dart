@@ -340,16 +340,13 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        const footerHeight = 72.0;
         const verticalOuterPadding = 16.0;
         final contentHeight =
             math.max(1.0, constraints.maxHeight - verticalOuterPadding)
                 .toDouble();
-        final editorHeight =
-            math.max(1.0, contentHeight - footerHeight).toDouble();
 
-        if ((_viewportHeight - editorHeight).abs() > 0.5) {
-          _viewportHeight = editorHeight;
+        if ((_viewportHeight - contentHeight).abs() > 0.5) {
+          _viewportHeight = contentHeight;
           _scheduleMeasure();
         }
 
@@ -371,69 +368,24 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
                   ),
                 ],
               ),
-              child: Column(
-                children: [
-                  Expanded(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onHorizontalDragStart: _handleHorizontalDragStart,
-                      onHorizontalDragUpdate: _handleHorizontalDragUpdate,
-                      onHorizontalDragEnd: _handleHorizontalDragEnd,
-                      child: quill.QuillEditor.basic(
-                        controller: widget.controller,
-                        scrollController: _scrollController,
-                        config: quill.QuillEditorConfig(
-                          editorKey: _editorKey,
-                          // Disable manual vertical scrolling while retaining
-                          // programmatic caret/page positioning.
-                          scrollPhysics: const NeverScrollableScrollPhysics(),
-                          padding: EdgeInsets.all(widget.pageMargin),
-                          placeholder: 'تایپ را آغاز کنید ...',
-                          embedBuilders: widget.embedBuilders,
-                        ),
-                      ),
-                    ),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onHorizontalDragStart: _handleHorizontalDragStart,
+                onHorizontalDragUpdate: _handleHorizontalDragUpdate,
+                onHorizontalDragEnd: _handleHorizontalDragEnd,
+                child: quill.QuillEditor.basic(
+                  controller: widget.controller,
+                  scrollController: _scrollController,
+                  config: quill.QuillEditorConfig(
+                    editorKey: _editorKey,
+                    // Disable manual vertical scrolling while retaining
+                    // programmatic caret/page positioning.
+                    scrollPhysics: const NeverScrollableScrollPhysics(),
+                    padding: EdgeInsets.all(widget.pageMargin),
+                    placeholder: 'تایپ را آغاز کنید ...',
+                    embedBuilders: widget.embedBuilders,
                   ),
-                  SizedBox(
-                    height: footerHeight,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Expanded(
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: OutlinedButton(
-                                    onPressed: _currentPage > 0
-                                        ? () => _changePage(-1)
-                                        : null,
-                                    child: const Text('برگه قبلی'),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: OutlinedButton(
-                                    onPressed: _currentPage < _pageStarts.length - 1
-                                        ? () => _changePage(1)
-                                        : null,
-                                    child: const Text('برگه بعدی'),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'برگه ${_currentPage + 1} از ${_pageStarts.length}',
-                            textDirection: TextDirection.rtl,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
