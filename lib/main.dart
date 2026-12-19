@@ -492,8 +492,8 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   Future<void> _openStructureManager() async {
     await Navigator.of(context).push<void>(MaterialPageRoute(
       builder: (_) => StructureManagerPage(
-        folders: List<NoteFolder>.of(folders),
-        notes: List<Note>.of(notes),
+        folders: folders,
+        notes: notes,
         onCreateFolder: createFolder,
         onCreateTopic: (folderId) => edit(folderId: folderId),
         onEditTopic: (note) => edit(note: note),
