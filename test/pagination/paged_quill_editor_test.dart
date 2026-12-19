@@ -35,6 +35,15 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // Paged mode must reject user-driven scrolling. Page controls perform
+    // programmatic jumps while the document remains a single Quill document.
+    final scrollables = tester.widgetList<Scrollable>(find.byType(Scrollable));
+    expect(
+      scrollables.any((scrollable) =>
+          scrollable.physics is NeverScrollableScrollPhysics),
+      isTrue,
+    );
+
     final pageLabel = find.textContaining('برگه 1 از');
     expect(pageLabel, findsOneWidget);
     final label = tester.widget<Text>(pageLabel).data!;
