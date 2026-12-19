@@ -600,6 +600,8 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         onDeleteTopic: remove,
         onRenameFolder: _renameFolderFromStructure,
         onDeleteFolder: _deleteFolderFromStructure,
+        onMoveTopics: _moveTopicsFromStructure,
+        onDeleteTopics: _deleteTopicsFromStructure,
         onOpenFolder: (folder) {
           Navigator.of(context).pop();
           setState(() {
@@ -610,6 +612,35 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         },
       ),
     ));
+  }
+
+  Future<void> _moveTopicsFromStructure(List<Note> selected, String? targetFolderId) async {
+    if (selected.isEmpty) return;
+    final ids = selected.map((note) => note.id).toSet();
+    setState(() {
+      for (var i = 0; i < notes.length; i++) {
+        final note = notes[i];
+        if (!ids.contains(note.id)) continue;
+        notes[i] = Note(
+          note.id, note.title, note.body, DateTime.now(), List.of(note.images),
+          note.themeColor, note.themeTextColor, note.themeFontFamily,
+          targetFolderId, List.of(note.audios), note.backgroundImagePath,
+        );
+      }
+    });
+    await persist();
+  }
+
+  Future<void> _deleteTopicsFromStructure(List<Note> selected) async {
+    if (selected.isEmpty) return;
+    final ids = selected.map((note) => note.id).toSet();
+    setState(() {
+      notes.removeWhere((note) => ids.contains(note.id));
+      if (featuredNote != null && ids.contains(featuredNote!.id)) {
+        featuredNote = _randomNote(notes);
+      }
+    });
+    await persist();
   }
 
   Future<void> _renameFolderFromStructure(NoteFolder folder) async {
