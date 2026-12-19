@@ -1651,6 +1651,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context){
     final items=filtered;
+    final showStructureCard = !loading && showUnfiledOnly && !showPinnedOnly && search.text.trim().isEmpty;
     final visibleFolders=List<NoteFolder>.of(folders)..sort((a,b){
       final pinOrder=(pinnedFolderIds.contains(b.id)?1:0).compareTo(pinnedFolderIds.contains(a.id)?1:0);
       return pinOrder!=0?pinOrder:a.name.compareTo(b.name);
@@ -1872,10 +1873,21 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
             ],
           ),
         ),
-        Expanded(child:loading?const Center(child:CircularProgressIndicator()):items.isEmpty
+        Expanded(child:loading?const Center(child:CircularProgressIndicator()):(items.isEmpty && !showStructureCard)
           ? const SizedBox.shrink()
-          :ListView.separated(padding:const EdgeInsets.fromLTRB(20,0,20,100),itemCount:items.length,separatorBuilder: (_, _) => const SizedBox(height: 10),itemBuilder:(_,i){
-            final n=items[i];
+          :ListView.separated(padding:const EdgeInsets.fromLTRB(20,0,20,100),itemCount:items.length + (showStructureCard ? 1 : 0),separatorBuilder: (_, _) => const SizedBox(height: 10),itemBuilder:(_,i){
+            if (showStructureCard && i == 0) {
+              return Card(
+                child: ListTile(
+                  leading: const Icon(Icons.account_tree_outlined),
+                  title: const Text('مدیریت ساختار دفترچه', style: TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: Text('${folders.length} پوشه · ${notes.length} موضوع'),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: _openStructureManager,
+                ),
+              );
+            }
+            final n=items[i - (showStructureCard ? 1 : 0)];
             final backgroundColor = _backgroundColorFor(n);
             final query = search.text.trim();
             final matchingLines = query.isEmpty ? <String>[] : _matchingLines(n, query);
