@@ -21,6 +21,7 @@ import 'models/note.dart';
 import 'data/notebook_repository.dart';
 import 'widgets/home_widget_sync.dart';
 import 'screens/theme_dialogs.dart';
+import 'screens/structure_manager_page.dart';
 
 const String _quillNoteMarker = '__quill_note_v1__';
 const String _legacyRichNoteMarker = '__rich_note_v1__';
@@ -488,6 +489,96 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _openStructureManager() async {
+    await Navigator.of(context).push<void>(MaterialPageRoute(
+      builder: (_) => StructureManagerPage(
+        folders: List<NoteFolder>.of(folders),
+        notes: List<Note>.of(notes),
+        onCreateFolder: createFolder,
+        onCreateTopic: (folderId) => edit(folderId: folderId),
+        onEditTopic: (note) => edit(note: note),
+        onDeleteTopic: remove,
+        onRenameFolder: _renameFolderFromStructure,
+        onDeleteFolder: _deleteFolderFromStructure,
+        onOpenFolder: (folder) {
+          Navigator.of(context).pop();
+          setState(() {
+            selectedFolderId = folder.id;
+            showUnfiledOnly = false;
+            showPinnedOnly = false;
+          });
+        },
+      ),
+    ));
+  }
+
+  Future<void> _renameFolderFromStructure(NoteFolder folder) async {
+    final controller = TextEditingController(text: folder.name);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('تغییر نام پوشه'),
+          content: TextField(controller: controller, autofocus: true, maxLength: 30),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('انصراف')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim()), child: const Text('ذخیره')),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
+    if (name == null || name.isEmpty) return;
+    final index = folders.indexWhere((item) => item.id == folder.id);
+    if (index < 0) return;
+    setState(() => folders[index] = NoteFolder(folder.id, name));
+    await persistFolders();
+  }
+
+  Future<void> _deleteFolderFromStructure(NoteFolder folder) async {
+    final dependentNotes = notes.where((note) => note.folderId == folder.id).toList();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('حذف پوشه'),
+          content: Text(
+            dependentNotes.isEmpty
+                ? 'پوشه «${folder.name}» حذف شود؟'
+                : 'پوشه «${folder.name}» دارای ${dependentNotes.length} موضوع است. پوشه حذف و موضوع‌ها به بخش بدون پوشه منتقل شوند؟ خود موضوع‌ها و محتوایشان حذف نمی‌شوند.',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('انصراف')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('حذف پوشه')),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true) return;
+    setState(() {
+      folders.removeWhere((item) => item.id == folder.id);
+      pinnedFolderIds.remove(folder.id);
+      if (selectedFolderId == folder.id) {
+        selectedFolderId = null;
+        showUnfiledOnly = true;
+      }
+      for (var i = 0; i < notes.length; i++) {
+        final note = notes[i];
+        if (note.folderId != folder.id) continue;
+        notes[i] = Note(
+          note.id, note.title, note.body, note.updated, List.of(note.images),
+          note.themeColor, note.themeTextColor, note.themeFontFamily, null,
+          List.of(note.audios), note.backgroundImagePath,
+        );
+      }
+    });
+    await persistFolders();
+    await persist();
+    await persistPinnedFolders();
+  }
+
   Future<void> manageThemes() async {
     final result=await Navigator.of(context).push<ThemeManagerResult>(
       MaterialPageRoute(
@@ -658,7 +749,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     return RichText(text: TextSpan(style: TextStyle(fontSize: 16, height: 1.45, color: textColor, fontFamily: fontFamily, fontWeight: FontWeight.w600), children: spans));
   }
 
-  Future<void> edit({Note? note, String? searchQuery}) async {
+  Future<void> edit({Note? note, String? searchQuery, String? folderId}) async {
     final availableThemes = themes.where((theme) => randomThemeNames.contains(theme.name)).toList();
     final themePool = availableThemes.isEmpty ? (themes.isEmpty ? defaultThemes : themes) : availableThemes;
     final selected=note==null?themePool[Random().nextInt(themePool.length)]:NoteTheme('فعلی',note.themeColor,note.themeTextColor,note.themeFontFamily);
@@ -668,7 +759,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         ? availableFonts[Random().nextInt(availableFonts.length)]
         : selected.fontFamily;
     final initialTheme = NoteTheme(selected.name, selected.backgroundColor, selected.textColor, selectedFont);
-    final result=await Navigator.push<Note>(context,MaterialPageRoute(builder:(_)=>EditorPage(note:note,searchQuery:searchQuery,themes:themes,customFonts:customFonts.keys.toList(),previousTitles:notes.map((item)=>item.title.trim()).where((value)=>value.isNotEmpty).toSet().toList(),existingNotes:List<Note>.of(notes),initialTheme:initialTheme,initialFolderId:note?.folderId??selectedFolderId,backgroundColorOverride:note == null ? null : _backgroundColorFor(note),onAutoSave:(draft) async { if(!mounted)return; setState(() { final i=notes.indexWhere((n)=>n.id==draft.id); if(i<0){notes.add(draft);}else{notes[i]=draft;} }); await persist(); },onShowNoteMenu:(draft,onSave)=>showNoteMenu(draft,onSave:onSave))));
+    final result=await Navigator.push<Note>(context,MaterialPageRoute(builder:(_)=>EditorPage(note:note,searchQuery:searchQuery,themes:themes,customFonts:customFonts.keys.toList(),previousTitles:notes.map((item)=>item.title.trim()).where((value)=>value.isNotEmpty).toSet().toList(),existingNotes:List<Note>.of(notes),initialTheme:initialTheme,initialFolderId:note?.folderId??folderId??selectedFolderId,backgroundColorOverride:note == null ? null : _backgroundColorFor(note),onAutoSave:(draft) async { if(!mounted)return; setState(() { final i=notes.indexWhere((n)=>n.id==draft.id); if(i<0){notes.add(draft);}else{notes[i]=draft;} }); await persist(); },onShowNoteMenu:(draft,onSave)=>showNoteMenu(draft,onSave:onSave))));
     if(result==null){_refreshFeaturedNote();return;}
     setState(() { final i=notes.indexWhere((n)=>n.id==result.id); if(i<0){notes.add(result);}else{notes[i]=result;} if(featuredNote?.id==result.id)featuredNote=result; });
     await persist();
