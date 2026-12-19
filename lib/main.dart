@@ -85,6 +85,69 @@ int _noteWordCount(String body) {
   return plainText.split(RegExp(r'[\s\u200c]+')).where((word) => word.isNotEmpty).length;
 }
 
+class _SmartQuoteCandidate {
+  final Note note;
+  final String text;
+  const _SmartQuoteCandidate(this.note, this.text);
+}
+
+/// Extracts non-empty smart-card sections beginning after a text divider or
+/// a Quill horizontal-rule embed. Notes without dividers keep the old preview.
+List<String> _smartQuoteSegments(String body) {
+  final stream = StringBuffer();
+  if (body.startsWith(_quillNoteMarker)) {
+    try {
+      final operations = jsonDecode(body.substring(_quillNoteMarker.length)) as List;
+      for (final raw in operations) {
+        final operation = Map<String, dynamic>.from(raw as Map);
+        final insert = operation['insert'];
+        if (insert is String) {
+          stream.write(insert);
+        } else if (insert is Map && insert['horizontalRule'] == true) {
+          stream.write('\n__SMART_QUOTE_HR_SEPARATOR__\n');
+        } else if (insert is Map) {
+          stream.write('\n');
+        }
+      }
+    } catch (_) {
+      stream.write(_notePlainText(body));
+    }
+  } else if (body.startsWith(_legacyRichNoteMarker)) {
+    for (final block in _decodeNoteBlocks(body)) {
+      final type = block['type'];
+      if (type == 'text') {
+        stream.write(block['text'] as String? ?? '');
+      } else if (type == 'horizontalRule' || type == 'divider' || type == 'separator') {
+        stream.write('\n__SMART_QUOTE_HR_SEPARATOR__\n');
+      } else if (type == 'image') {
+        stream.write('\n');
+      }
+    }
+  } else {
+    stream.write(body);
+  }
+
+  final content = stream.toString();
+  final separatorPattern = RegExp(
+    r'^[ \t]*-{5,}[ \t]*\r?$|__SMART_QUOTE_HR_SEPARATOR__',
+    multiLine: true,
+  );
+  final separators = separatorPattern.allMatches(content).toList();
+  if (separators.isEmpty) {
+    final preview = _notePlainText(body).split(RegExp(r'[\r\n]')).first.trim();
+    return preview.isEmpty ? const <String>[] : <String>[preview];
+  }
+
+  final segments = <String>[];
+  for (var index = 0; index < separators.length; index++) {
+    final start = separators[index].end;
+    final end = index + 1 < separators.length ? separators[index + 1].start : content.length;
+    final segment = content.substring(start, end).trim();
+    if (segment.isNotEmpty) segments.add(segment);
+  }
+  return segments;
+}
+
 int _noteImageCount(Note note) {
   final embeddedImages = _decodeNoteBlocks(note.body)
       .where((block) => block['type'] == 'image')
@@ -258,6 +321,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   bool showAllNotes = false;
   bool loading=true;
   Note? featuredNote;
+  String featuredText = '';
   final customFonts=<String, String>{};
   final randomThemeNames=<String>{};
   final pinnedNoteIds=<String>{};
@@ -299,7 +363,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         notes
           ..clear()
           ..addAll(latestNotes);
-        featuredNote = _randomNote(latestNotes, excludeId: featuredNote?.id);
+        _assignRandomFeaturedQuote(latestNotes, excludeTitle: featuredNote?.title.trim());
         if (!globalThemeApplied) _randomizeNoteBackgrounds();
       });
     } catch (error, stackTrace) {
@@ -351,7 +415,39 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
 
   void _refreshFeaturedNote() {
     if (!mounted || loading) return;
-    setState(() => featuredNote = _randomNote(notes, excludeId: featuredNote?.id));
+    setState(() => _assignRandomFeaturedQuote(
+      notes,
+      excludeTitle: featuredNote?.title.trim(),
+    ));
+  }
+
+  _SmartQuoteCandidate? _chooseFeaturedQuote(List<Note> source, {String? excludeTitle}) {
+    final byTitle = <String, List<_SmartQuoteCandidate>>{};
+    for (final note in source) {
+      final titleKey = note.title.trim();
+      final segments = _smartQuoteSegments(note.body);
+      if (segments.isEmpty) continue;
+      final candidates = byTitle.putIfAbsent(titleKey, () => <_SmartQuoteCandidate>[]);
+      for (final segment in segments) {
+        candidates.add(_SmartQuoteCandidate(note, segment));
+      }
+    }
+    if (byTitle.isEmpty) return null;
+    var titles = byTitle.keys.toList();
+    if (excludeTitle != null && titles.length > 1) {
+      final alternatives = titles.where((title) => title != excludeTitle).toList();
+      if (alternatives.isNotEmpty) titles = alternatives;
+    }
+    final random = Random();
+    final selectedTitle = titles[random.nextInt(titles.length)];
+    final candidates = byTitle[selectedTitle]!;
+    return candidates[random.nextInt(candidates.length)];
+  }
+
+  void _assignRandomFeaturedQuote(List<Note> source, {String? excludeTitle}) {
+    final selected = _chooseFeaturedQuote(source, excludeTitle: excludeTitle);
+    featuredNote = selected?.note;
+    featuredText = selected?.text ?? '';
   }
   Future<void> load() async {
     try {
@@ -372,7 +468,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       final loadedSmartQuoteCardEnabled = await repository.loadSmartQuoteCardEnabled();
       final loadedGlobalThemeApplied = await repository.loadGlobalThemeApplied();
       notes.addAll(loadedNotes);
-      featuredNote = _randomNote(loadedNotes);
+      _assignRandomFeaturedQuote(loadedNotes);
       themes.addAll(loadedThemes);
       folders.addAll(loadedFolders);
       customFonts.addAll(loadedFonts);
@@ -657,7 +753,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     setState(() {
       notes.removeWhere((note) => ids.contains(note.id));
       if (featuredNote != null && ids.contains(featuredNote!.id)) {
-        featuredNote = _randomNote(notes);
+        _assignRandomFeaturedQuote(notes);
       }
     });
     await persist();
@@ -978,7 +1074,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       notes.removeWhere((note) => ids.contains(note.id));
       _selectedNoteIds.clear();
       if (featuredNote != null && ids.contains(featuredNote!.id)) {
-        featuredNote = _randomNote(notes);
+        _assignRandomFeaturedQuote(notes, excludeTitle: featuredNote?.title.trim());
       }
     });
     await persist();
@@ -1868,7 +1964,6 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
             child: Builder(builder: (context) {
               const background = Color(0xFF17191C);
               const foreground = Color(0xFFE5E7EA);
-              const accent = Color(0xFF454B52);
               return Material(
                 color: background,
                 borderRadius: BorderRadius.circular(22),
@@ -1891,34 +1986,15 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: accent,
-                                borderRadius: BorderRadius.circular(30),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.auto_awesome_rounded, size: 14, color: foreground.withValues(alpha: .85)),
-                                ],
-                              ),
-                            ),
-                            const Spacer(),
-                            Icon(Icons.format_quote_rounded, size: 25, color: foreground.withValues(alpha: .22)),
-                          ],
-                        ),
-                        const SizedBox(height: 5),
+                        const SizedBox(height: 2),
                         Text(
-                          featuredNote!.title.isEmpty ? 'بدون عنوان' : featuredNote!.title,
+                          featuredNote!.title.trim().isEmpty ? 'بدون عنوان' : featuredNote!.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.start,
                           style: TextStyle(
                             fontWeight: FontWeight.w700,
-                            fontSize: 16,
+                            fontSize: 13,
                             height: 1.45,
                             color: foreground,
                             fontFamily: appInterfaceFontFamily.value,
@@ -1926,10 +2002,10 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          _notePlainText(featuredNote!.body).split(RegExp(r'[\r\n]')).first.trim(),
-                          maxLines: 1,
+                          featuredText,
+                          maxLines: 3,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 13, height: 1.2, color: foreground.withValues(alpha: .82), fontFamily: appInterfaceFontFamily.value),
+                          style: TextStyle(fontSize: 11, height: 1.15, color: foreground.withValues(alpha: .82), fontFamily: appInterfaceFontFamily.value),
                         ),
                       ],
                     ),

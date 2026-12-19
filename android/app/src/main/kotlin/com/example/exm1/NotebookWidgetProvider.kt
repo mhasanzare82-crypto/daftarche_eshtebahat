@@ -6,157 +6,163 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.view.View
 import android.widget.RemoteViews
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.random.Random
 
 class NotebookWidgetProvider : AppWidgetProvider() {
-    override fun onUpdate(
-        context: Context,
-        appWidgetManager: AppWidgetManager,
-        appWidgetIds: IntArray
-    ) {
-        appWidgetIds.forEach { id -> updateOne(context, appWidgetManager, id) }
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action == ACTION_RANDOMIZE) {
+            chooseRandomQuote(context)
+            refreshAll(context)
+        }
+    }
+
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        ids.forEach { id -> updateOne(context, manager, id) }
     }
 
     companion object {
         private const val PREFS_FILE = "FlutterSharedPreferences"
         private const val NOTES_KEY = "flutter.notebook_notes"
-        private const val FOLDERS_KEY = "flutter.notebook_folders"
-        private const val PINNED_KEY = "flutter.notebook_pinned_note_ids"
+        private const val SELECTION_ID = "smart_quote_widget_note_id"
+        private const val SELECTION_TITLE = "smart_quote_widget_title"
+        private const val SELECTION_TEXT = "smart_quote_widget_text"
+        private const val ACTION_RANDOMIZE = "com.mhasanzare82.daftarcheeshtebahat.SMART_QUOTE_RANDOMIZE"
+        private const val QUILL_MARKER = "__quill_note_v1__"
+        private const val LEGACY_MARKER = "__rich_note_v1__"
+
+        private data class QuoteCandidate(val noteId: String, val title: String, val text: String)
 
         fun refreshAll(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             val component = ComponentName(context, NotebookWidgetProvider::class.java)
             val ids = manager.getAppWidgetIds(component)
-            ids.forEach { id -> updateOne(context, manager, id) }
+            ids.forEach { updateOne(context, manager, it) }
         }
 
         private fun updateOne(context: Context, manager: AppWidgetManager, widgetId: Int) {
             val prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
             val notes = parseArray(prefs.getString(NOTES_KEY, "[]"))
-            val folders = parseArray(prefs.getString(FOLDERS_KEY, "[]"))
-            val pinned = parseStringArray(prefs.getString(PINNED_KEY, "[]")).toSet()
+            val selectedId = prefs.getString(SELECTION_ID, null)
+            val selectedStillExists = selectedId != null && (0 until notes.length()).any {
+                notes.optJSONObject(it)?.optString("id") == selectedId
+            }
+            if (!selectedStillExists) chooseRandomQuote(context)
 
-            val sorted = (0 until notes.length()).mapNotNull { index ->
-                notes.optJSONObject(index)
-            }.sortedWith(
-                compareByDescending<JSONObject> { pinned.contains(it.optString("id")) }
-                    .thenByDescending { it.optString("updated") }
-            )
+            val current = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+            val title = current.getString(SELECTION_TITLE, null) ?: "باکس هوشمند"
+            val text = current.getString(SELECTION_TEXT, null) ?: "برای انتخاب نوشته، دکمه رندوم را لمس کن."
 
             val views = RemoteViews(context.packageName, R.layout.notebook_widget)
-            views.setTextViewText(R.id.widget_note_count, "یادداشت‌ها: ${notes.length()}")
-            views.setTextViewText(R.id.widget_folder_count, "پوشه‌ها: ${folders.length()}")
-
-            setNote(views, 1, sorted.getOrNull(0), pinned)
-            setNote(views, 2, sorted.getOrNull(1), pinned)
-            setNote(views, 3, sorted.getOrNull(2), pinned)
-
+            views.setTextViewText(R.id.widget_quote_title, title)
+            views.setTextViewText(R.id.widget_quote_text, text)
+            views.setOnClickPendingIntent(
+                R.id.widget_random_button,
+                PendingIntent.getBroadcast(
+                    context,
+                    71001,
+                    Intent(context, NotebookWidgetProvider::class.java).setAction(ACTION_RANDOMIZE),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
             val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
                 ?: Intent(context, MainActivity::class.java)
             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            val pending = PendingIntent.getActivity(
-                context,
-                widgetId,
-                launchIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            views.setOnClickPendingIntent(
+                R.id.widget_quote_content,
+                PendingIntent.getActivity(
+                    context, 71002, launchIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
             )
-            views.setOnClickPendingIntent(R.id.widget_root, pending)
             manager.updateAppWidget(widgetId, views)
         }
 
-        private fun setNote(
-            views: RemoteViews,
-            index: Int,
-            note: JSONObject?,
-            pinned: Set<String>
-        ) {
-            val titleId = when (index) {
-                1 -> R.id.widget_note_1_title
-                2 -> R.id.widget_note_2_title
-                else -> R.id.widget_note_3_title
+        private fun chooseRandomQuote(context: Context) {
+            val prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+            val notes = parseArray(prefs.getString(NOTES_KEY, "[]"))
+            val grouped = linkedMapOf<String, MutableList<QuoteCandidate>>()
+            for (index in 0 until notes.length()) {
+                val note = notes.optJSONObject(index) ?: continue
+                val id = note.optString("id")
+                if (id.isBlank()) continue
+                val title = note.optString("title").trim().ifBlank { "بدون موضوع" }
+                val segments = extractSegments(note.optString("body"))
+                if (segments.isEmpty()) continue
+                val group = grouped.getOrPut(title) { mutableListOf() }
+                segments.forEach { group.add(QuoteCandidate(id, title, it)) }
             }
-            val bodyId = when (index) {
-                1 -> R.id.widget_note_1_body
-                2 -> R.id.widget_note_2_body
-                else -> R.id.widget_note_3_body
-            }
-            val metaId = when (index) {
-                1 -> R.id.widget_note_1_meta
-                2 -> R.id.widget_note_2_meta
-                else -> R.id.widget_note_3_meta
-            }
-            val rowId = when (index) {
-                1 -> R.id.widget_note_1_row
-                2 -> R.id.widget_note_2_row
-                else -> R.id.widget_note_3_row
-            }
-
-            if (note == null) {
-                views.setViewVisibility(rowId, android.view.View.GONE)
+            if (grouped.isEmpty()) {
+                prefs.edit().remove(SELECTION_ID).putString(SELECTION_TITLE, "باکس هوشمند")
+                    .putString(SELECTION_TEXT, "هنوز نوشته‌ای برای نمایش وجود ندارد.").apply()
                 return
             }
-
-            val id = note.optString("id")
-            val title = note.optString("title").ifBlank { "یادداشت بدون عنوان" }
-            val body = plainText(note.optString("body"))
-            val snippet = body.replace(Regex("\\s+"), " ").trim().let {
-                if (it.length > 78) it.take(78) + "…" else it
-            }.ifBlank { "بدون متن" }
-            val date = note.optString("updated").take(10)
-
-            views.setViewVisibility(rowId, android.view.View.VISIBLE)
-            views.setTextViewText(titleId, if (pinned.contains(id)) "📌 $title" else title)
-            views.setTextViewText(bodyId, snippet)
-            views.setTextViewText(metaId, date)
+            val chosenTitle = grouped.keys.elementAt(Random.nextInt(grouped.size))
+            val chosen = grouped.getValue(chosenTitle).random()
+            prefs.edit()
+                .putString(SELECTION_ID, chosen.noteId)
+                .putString(SELECTION_TITLE, chosen.title)
+                .putString(SELECTION_TEXT, chosen.text)
+                .apply()
         }
 
-        private fun plainText(body: String): String {
-            val quillMarker = "__quill_note_v1__"
-            val legacyMarker = "__rich_note_v1__"
-            return try {
+        private fun extractSegments(body: String): List<String> {
+            val content = StringBuilder()
+            try {
                 when {
-                    body.startsWith(quillMarker) -> {
-                        val ops = JSONArray(body.removePrefix(quillMarker))
-                        buildString {
-                            for (i in 0 until ops.length()) {
-                                val insert = ops.optJSONObject(i)?.opt("insert")
-                                if (insert is String) append(insert)
+                    body.startsWith(QUILL_MARKER) -> {
+                        val operations = JSONArray(body.removePrefix(QUILL_MARKER))
+                        for (i in 0 until operations.length()) {
+                            val insert = operations.optJSONObject(i)?.opt("insert")
+                            when (insert) {
+                                is String -> content.append(insert)
+                                is JSONObject -> if (insert.optBoolean("horizontalRule")) {
+                                    content.append("\n__SMART_QUOTE_SEPARATOR__\n")
+                                } else content.append('\n')
                             }
                         }
                     }
-                    body.startsWith(legacyMarker) -> {
-                        val blocks = JSONArray(body.removePrefix(legacyMarker))
-                        buildString {
-                            for (i in 0 until blocks.length()) {
-                                val block = blocks.optJSONObject(i) ?: continue
-                                if (block.optString("type") == "text") append(block.optString("text")).append(' ')
+                    body.startsWith(LEGACY_MARKER) -> {
+                        val blocks = JSONArray(body.removePrefix(LEGACY_MARKER))
+                        for (i in 0 until blocks.length()) {
+                            val block = blocks.optJSONObject(i) ?: continue
+                            when (block.optString("type")) {
+                                "text" -> content.append(block.optString("text"))
+                                "horizontalRule", "divider", "separator" -> content.append("\n__SMART_QUOTE_SEPARATOR__\n")
+                                else -> content.append('\n')
                             }
                         }
                     }
-                    body.trimStart().startsWith("[") -> {
-                        val blocks = JSONArray(body)
-                        buildString {
-                            for (i in 0 until blocks.length()) {
-                                val block = blocks.optJSONObject(i) ?: continue
-                                if (block.optString("type") == "text") append(block.optString("text")).append(' ')
-                            }
-                        }
-                    }
-                    else -> body
+                    else -> content.append(body)
                 }
             } catch (_: Exception) {
-                body.removePrefix(quillMarker).removePrefix(legacyMarker)
+                content.clear().append(body.removePrefix(QUILL_MARKER).removePrefix(LEGACY_MARKER))
             }
+
+            val raw = content.toString()
+            val separator = Regex("(?m)^[ \\t]*-{5,}[ \\t]*\\r?$|__SMART_QUOTE_SEPARATOR__")
+            val matches = separator.findAll(raw).toList()
+            if (matches.isEmpty()) {
+                val firstLine = raw.lineSequence().firstOrNull()?.trim().orEmpty()
+                return if (firstLine.isEmpty()) emptyList() else listOf(firstLine)
+            }
+            val result = mutableListOf<String>()
+            matches.forEachIndexed { index, match ->
+                val start = match.range.last + 1
+                val end = matches.getOrNull(index + 1)?.range?.first ?: raw.length
+                val segment = raw.substring(start, end).trim()
+                if (segment.isNotEmpty()) result.add(segment)
+            }
+            return result
         }
 
         private fun parseArray(raw: String?): JSONArray =
             try { JSONArray(raw ?: "[]") } catch (_: Exception) { JSONArray() }
-
-        private fun parseStringArray(raw: String?): List<String> {
-            val array = parseArray(raw)
-            return (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }
-        }
     }
 }
+
+// Selection is intentionally stable; only the explicit random button changes it.
