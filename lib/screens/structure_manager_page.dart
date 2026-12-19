@@ -38,7 +38,12 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
     _expanded.addAll(widget.folders.map((folder) => folder.id));
   }
 
-  Future<void> _run(Future<void> Function() action) async {\n    await action();\n    if (mounted) setState(() {});\n  }\n\n  @override\n  Widget build(BuildContext context) {
+  Future<void> _run(Future<void> Function() action) async {
+    await action();
+    if (mounted) setState(() {});
+  }
+
+  @override\n  Widget build(BuildContext context) {
     final unfiled = widget.notes.where((note) => note.folderId == null).toList()
       ..sort((a, b) => b.updated.compareTo(a.updated));
     final folders = List<NoteFolder>.of(widget.folders)
@@ -85,7 +90,7 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
                   child: Text('پوشه‌ها', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
                 ),
                 TextButton.icon(
-                  onPressed: widget.onCreateFolder,
+                  onPressed: () => _run(widget.onCreateFolder),
                   icon: const Icon(Icons.create_new_folder_outlined),
                   label: const Text('پوشه جدید'),
                 ),
