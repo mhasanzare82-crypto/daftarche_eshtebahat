@@ -103,7 +103,7 @@ int _notePageCount(Note note) {
   // A typical A4 page holds roughly 350 words at the default editor scale.
   // Images are counted as a fraction of a page because their rendered sizes vary.
   final pageUnits = (wordCount / 350) + (imageCount * 0.35);
-  return pageUnits.ceil().clamp(1, 999);
+  return pageUnits.ceil().clamp(1, 999).toInt();
 }
 
 String _formatNoteCardDate(DateTime value) {
