@@ -5,13 +5,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:daftarche_eshtebahat/pagination/paged_quill_editor.dart';
 
 void main() {
-  testWidgets('measures multiple pages and navigates the same Quill document',
+  testWidgets('measures pages and navigates the same document with a swipe',
       (tester) async {
     final document = quill.Document()
       ..insert(
         0,
         List.generate(90, (index) => 'این یک خط آزمایشی شماره $index است.')
-            .join('\n'),
+            .join('\\n'),
       );
     final controller = quill.QuillController(
       document: document,
@@ -35,8 +35,6 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Paged mode must reject user-driven scrolling. Page controls perform
-    // programmatic jumps while the document remains a single Quill document.
     final scrollables = tester.widgetList<Scrollable>(find.byType(Scrollable));
     expect(
       scrollables.any((scrollable) =>
@@ -49,7 +47,8 @@ void main() {
     final label = tester.widget<Text>(pageLabel).data!;
     expect(label, isNot('برگه 1 از 1'));
 
-    await tester.tap(find.byTooltip('برگه بعدی'));
+    // A horizontal left swipe advances one RTL page without navigation buttons.
+    await tester.drag(find.byType(PagedQuillEditor), const Offset(-120, 0));
     await tester.pumpAndSettle();
     expect(find.textContaining('برگه 2 از'), findsOneWidget);
 
