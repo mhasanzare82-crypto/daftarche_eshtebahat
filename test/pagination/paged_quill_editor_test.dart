@@ -56,10 +56,29 @@ void main() {
     await tester.tap(find.text('برگه قبلی'));
     await tester.pumpAndSettle();
     expect(find.textContaining('برگه 1 از'), findsOneWidget);
+    expect(controller.selection.extentOffset, 0);
 
     await tester.tap(find.text('برگه بعدی'));
     await tester.pumpAndSettle();
     expect(find.textContaining('برگه 2 از'), findsOneWidget);
+    expect(controller.selection.extentOffset, greaterThan(0));
+
+    // The visible editor must move with the page index; changing only the
+    // footer label is not sufficient navigation.
+    final editorScrollable = tester.widgetList<Scrollable>(
+      find.descendant(
+        of: find.byType(PagedQuillEditor),
+        matching: find.byType(Scrollable),
+      ),
+    ).first;
+    expect(editorScrollable.physics, isA<NeverScrollableScrollPhysics>());
+    final scrollableState = tester.state<ScrollableState>(
+      find.descendant(
+        of: find.byType(PagedQuillEditor),
+        matching: find.byType(Scrollable),
+      ).first,
+    );
+    expect(scrollableState.position.pixels, greaterThan(0));
 
     // Page navigation must not create a second document/controller.
     expect(controller.document.toPlainText(), contains('شماره 89'));
