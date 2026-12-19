@@ -72,26 +72,56 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
     final render = editorState.renderEditor;
     if (!render.hasSize) return;
 
-    final measuredBlocks = <MeasuredCaretLine>[];
+    final measuredLines = <MeasuredCaretLine>[];
     final topByStart = <int, double>{};
 
+    // RenderEditor exposes one child per Quill line/block. A paragraph may
+    // contain several visual lines, so measure each RenderParagraph line
+    // separately instead of treating the complete paragraph as atomic.
     for (final child in render.getChildrenAsList()) {
       if (!child.hasSize) continue;
 
       final node = child.container;
-      final start = node.offset;
-      final end = start + node.length;
-      final top = (child.parentData as BoxParentData).offset.dy;
-      final height = child.size.height;
-      if (height <= 0) continue;
+      final documentStart = node.offset;
+      final blockTop = (child.parentData as BoxParentData).offset.dy;
+      final blockHeight = child.size.height;
+      if (blockHeight <= 0) continue;
 
-      measuredBlocks.add(MeasuredCaretLine(
-        start: start,
-        end: end,
-        height: height,
-        isAtomic: true,
-      ));
-      topByStart[start] = top;
+      if (child is RenderParagraph) {
+        final lineMetrics = child.computeLineMetrics();
+        var previousEnd = 0;
+        for (var lineIndex = 0; lineIndex < lineMetrics.length; lineIndex++) {
+          final metrics = lineMetrics[lineIndex];
+          final probe = child.getPositionForOffset(Offset(
+            child.size.width / 2,
+            metrics.baseline - metrics.height / 2,
+          ));
+          final range = child.getLineBoundary(probe);
+          final localStart = range.start.clamp(previousEnd, node.length);
+          final localEnd = range.end.clamp(localStart, node.length);
+          final globalStart = documentStart + localStart;
+          final globalEnd = documentStart + localEnd;
+          final lineTop = blockTop + metrics.baseline - metrics.ascent;
+
+          if (globalEnd <= globalStart) continue;
+          measuredLines.add(MeasuredCaretLine(
+            start: globalStart,
+            end: globalEnd,
+            height: metrics.height,
+          ));
+          topByStart[globalStart] = lineTop;
+          previousEnd = localEnd;
+        }
+      } else {
+        // Images, embeds and non-text render objects remain indivisible.
+        measuredLines.add(MeasuredCaretLine(
+          start: documentStart,
+          end: documentStart + node.length,
+          height: blockHeight,
+          isAtomic: true,
+        ));
+        topByStart[documentStart] = blockTop;
+      }
     }
 
     final usablePageHeight = math.max(
@@ -100,7 +130,7 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
     ).toDouble();
 
     final pagination = const PageLayoutEngine().paginateCaretLines(
-      lines: measuredBlocks,
+      lines: measuredLines,
       pageHeight: usablePageHeight,
     );
 
@@ -116,7 +146,7 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
     final normalizedStarts = starts.isEmpty ? <int>[0] : starts;
     final normalizedOffsets = offsets.isEmpty ? <double>[0] : offsets;
 
-    final selectionOffset = widget.controller.selection.baseOffset;
+    final selectionOffset = widget.controller.selection.extentOffset;
     var selectedPage = 0;
     for (var index = 0; index < normalizedStarts.length; index++) {
       if (normalizedStarts[index] <= selectionOffset) selectedPage = index;
@@ -127,23 +157,17 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
     final nextPage =
         selectedPage.clamp(0, normalizedStarts.length - 1).toInt();
 
-    final pageChanged = nextPage != _currentPage;
-    if (layoutChanged || pageChanged) {
+    if (layoutChanged || nextPage != _currentPage) {
       setState(() {
         _pageStarts = List.unmodifiable(normalizedStarts);
         _pageScrollOffsets = List.unmodifiable(normalizedOffsets);
         _currentPage = nextPage;
       });
-
-      if (layoutChanged || pageChanged) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _jumpToPage(_currentPage);
-        });
-      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _jumpToPage(_currentPage);
+      });
     }
 
-    // Quill normally scrolls its caret into view automatically. Paged mode
-    // disables user scrolling, so perform only the caret-driven adjustment.
     _scheduleCaretVisibility();
   }
 
@@ -209,14 +233,18 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
     );
 
     final position = _scrollController.position;
+    // Caret geometry is in the editor's content coordinates. Convert it
+    // to viewport coordinates before deciding whether a scroll is needed.
+    final caretTopInViewport = caretRect.top - position.pixels;
+    final caretBottomInViewport = caretRect.bottom - position.pixels;
     final visibleTop = widget.pageMargin;
     final visibleBottom = position.viewportDimension - widget.pageMargin;
     var target = position.pixels;
 
-    if (caretRect.bottom > visibleBottom) {
-      target += caretRect.bottom - visibleBottom;
-    } else if (caretRect.top < visibleTop) {
-      target -= visibleTop - caretRect.top;
+    if (caretBottomInViewport > visibleBottom) {
+      target += caretBottomInViewport - visibleBottom;
+    } else if (caretTopInViewport < visibleTop) {
+      target -= visibleTop - caretTopInViewport;
     } else {
       return;
     }
