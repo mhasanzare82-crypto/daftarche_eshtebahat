@@ -67,7 +67,7 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
 
     final render = renderState.renderEditor;
     final documentLength = widget.controller.document.length;
-    final pageHeight = math.max(1.0, _viewportHeight);
+    final pageHeight = math.max(1.0, _viewportHeight).toDouble();
     final starts = <int>[0];
     var pageStartOffset = 0;
     var pageStartRect = render.getLocalRectForCaret(
@@ -118,7 +118,7 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
       }
       setState(() {
         _pageStarts = List.unmodifiable(starts);
-        _currentPage = selectedPage.clamp(0, starts.length - 1);
+        _currentPage = selectedPage.clamp(0, starts.length - 1).toInt();
       });
       _jumpToPage(_currentPage, render);
     } else {
@@ -149,13 +149,13 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
     final rect = render.getLocalRectForCaret(
       TextPosition(offset: _pageStarts[index]),
     );
-    final target = math.max(0.0, rect.top - widget.pageMargin);
+    final target = math.max(0.0, rect.top - widget.pageMargin).toDouble();
     final maxExtent = _scrollController.position.maxScrollExtent;
-    _scrollController.jumpTo(target.clamp(0.0, maxExtent));
+    _scrollController.jumpTo(target.clamp(0.0, maxExtent).toDouble());
   }
 
   void _changePage(int delta) {
-    final next = (_currentPage + delta).clamp(0, _pageStarts.length - 1);
+    final next = (_currentPage + delta).clamp(0, _pageStarts.length - 1).toInt();
     if (next == _currentPage) return;
     setState(() => _currentPage = next);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -175,7 +175,7 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final footerHeight = 42.0;
-        final editorHeight = math.max(1.0, constraints.maxHeight - footerHeight);
+        final double editorHeight = math.max(1.0, constraints.maxHeight - footerHeight).toDouble();
         if ((_viewportHeight - editorHeight).abs() > 0.5) {
           _viewportHeight = editorHeight;
           _scheduleMeasure();
