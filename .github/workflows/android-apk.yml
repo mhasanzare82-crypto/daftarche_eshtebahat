@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - 'feature/**'
+      - 'fix/**'
       - feature/global-background-image-opacity
   workflow_dispatch:
 
