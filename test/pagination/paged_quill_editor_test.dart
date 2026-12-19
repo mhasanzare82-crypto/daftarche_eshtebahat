@@ -52,6 +52,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('برگه 2 از'), findsOneWidget);
 
+    // Footer controls provide a reliable fallback to swipe navigation.
+    await tester.tap(find.text('برگه قبلی'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('برگه 1 از'), findsOneWidget);
+
+    await tester.tap(find.text('برگه بعدی'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('برگه 2 از'), findsOneWidget);
+
     // Page navigation must not create a second document/controller.
     expect(controller.document.toPlainText(), contains('شماره 89'));
     controller.dispose();
