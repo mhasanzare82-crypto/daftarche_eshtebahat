@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../models/note.dart';
 
 class StructureManagerPage extends StatefulWidget {
@@ -43,7 +43,8 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
     if (mounted) setState(() {});
   }
 
-  @override\n  Widget build(BuildContext context) {
+  @override
+  Widget build(BuildContext context) {
     final unfiled = widget.notes.where((note) => note.folderId == null).toList()
       ..sort((a, b) => b.updated.compareTo(a.updated));
     final folders = List<NoteFolder>.of(widget.folders)
