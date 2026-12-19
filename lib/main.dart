@@ -255,6 +255,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   String? currentlyPlayingAudio;
   String? selectedFolderId;
   bool showUnfiledOnly = true;
+  bool showAllNotes = false;
   bool loading=true;
   Note? featuredNote;
   final customFonts=<String, String>{};
@@ -448,7 +449,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     controller.dispose();
     if(name==null||name.trim().isEmpty)return;
     final folder=NoteFolder(DateTime.now().microsecondsSinceEpoch.toString(),name.trim());
-    setState((){folders.add(folder);selectedFolderId=folder.id;showUnfiledOnly=false;showPinnedOnly=false;});
+    setState((){folders.add(folder);selectedFolderId=folder.id;showUnfiledOnly=false;showAllNotes=false;showPinnedOnly=false;});
     await persistFolders();
   }
   Future<void> moveNote(Note note) async {
@@ -607,6 +608,25 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
           setState(() {
             selectedFolderId = folder.id;
             showUnfiledOnly = false;
+            showAllNotes = false;
+            showPinnedOnly = false;
+          });
+        },
+        onOpenAll: () {
+          Navigator.of(context).pop();
+          setState(() {
+            selectedFolderId = null;
+            showUnfiledOnly = false;
+            showAllNotes = true;
+            showPinnedOnly = false;
+          });
+        },
+        onOpenNoTopic: () {
+          Navigator.of(context).pop();
+          setState(() {
+            selectedFolderId = null;
+            showUnfiledOnly = true;
+            showAllNotes = false;
             showPinnedOnly = false;
           });
         },
@@ -850,9 +870,11 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       (q.isNotEmpty ||
           (showPinnedOnly
               ? true
-              : showUnfiledOnly
-                  ? n.folderId == null
-                  : selectedFolderId != null && n.folderId == selectedFolderId)) &&
+              : showAllNotes
+                  ? true
+                  : showUnfiledOnly
+                      ? (n.folderId == null || n.title.trim().isEmpty)
+                      : selectedFolderId != null && n.folderId == selectedFolderId)) &&
       (n.title.toLowerCase().contains(q) || _notePlainText(n.body).toLowerCase().contains(q))
     ).toList();
     list.sort((a,b){
@@ -1965,12 +1987,27 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                                   padding: const EdgeInsets.only(left: 8),
                                   child: _folderFilterChip(
                                     label: 'همه',
+                                    selected: showAllNotes && !showPinnedOnly,
+                                    onTap: () => setState(() {
+                                      selectedFolderId = null;
+                                      showUnfiledOnly = false;
+                                      showAllNotes = true;
+                                      showPinnedOnly = false;
+                                    }),
+                                  ),
+                                ),
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 8),
+                                  child: _folderFilterChip(
+                                    label: 'بدون موضوع',
                                     selected: showUnfiledOnly && !showPinnedOnly,
                                     onTap: () => setState(() {
                                       selectedFolderId = null;
                                       showUnfiledOnly = true;
+                                      showAllNotes = false;
                                       showPinnedOnly = false;
                                     }),
+                                    icon: Icons.inbox_outlined,
                                   ),
                                 ),
                                 Padding(
@@ -1981,6 +2018,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                                     onTap: () => setState(() {
                                       selectedFolderId = null;
                                       showUnfiledOnly = false;
+                                      showAllNotes = false;
                                       showPinnedOnly = true;
                                     }),
                                     icon: Icons.push_pin_rounded,
@@ -1994,6 +2032,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                                     onTap: () => setState(() {
                                       selectedFolderId = folder.id;
                                       showUnfiledOnly = false;
+                                      showAllNotes = false;
                                       showPinnedOnly = false;
                                     }),
                                     icon: pinnedFolderIds.contains(folder.id)
