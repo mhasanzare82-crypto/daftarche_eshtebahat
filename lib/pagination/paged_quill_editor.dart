@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_quill/flutter_quill.dart' as quill;
 
+import 'page_layout_engine.dart';
+
 /// A single Quill document presented through a page-sized viewport.
 /// The document/controller are never split; page boundaries are measured from
 /// Quill's laid-out render object so formatting and embeds remain in one Delta.
@@ -66,70 +68,76 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
     if (renderState == null || _viewportHeight <= 0) return;
 
     final render = renderState.renderEditor;
-    final documentLength = widget.controller.document.length;
-    final pageHeight = math.max(1.0, _viewportHeight).toDouble();
-    final starts = <int>[0];
-    var pageStartOffset = 0;
-    var pageStartRect = render.getLocalRectForCaret(
+    final document = widget.controller.document;
+    final documentLength = document.length;
+    final plainText = document.toPlainText();
+    final lines = <MeasuredCaretLine>[];
+
+    var lineStart = 0;
+    var lineRect = render.getLocalRectForCaret(
       const TextPosition(offset: 0),
     );
-    var offset = 1;
 
-    // Measure real caret geometry from the mounted Quill render tree. A page
-    // starts at the first complete visual line that would cross the page edge.
-    while (offset <= documentLength && starts.length < 10000) {
+    for (var offset = 1; offset <= documentLength; offset++) {
       final rect = render.getLocalRectForCaret(TextPosition(offset: offset));
-      final boundary = pageStartRect.top + pageHeight;
-      if (rect.bottom > boundary && offset > pageStartOffset) {
-        var lineStart = offset;
-        final lineTop = rect.top;
-        while (lineStart > pageStartOffset) {
-          final previous = render.getLocalRectForCaret(
-            TextPosition(offset: lineStart - 1),
-          );
-          if ((previous.top - lineTop).abs() > 0.5) break;
-          lineStart--;
-        }
-
-        // If a line/block itself is taller than a page, allow it to occupy
-        // one page rather than creating a non-advancing pagination loop.
-        if (lineStart <= pageStartOffset) {
-          lineStart = offset;
-        }
-        if (lineStart > pageStartOffset) {
-          starts.add(lineStart);
-          pageStartOffset = lineStart;
-          pageStartRect = render.getLocalRectForCaret(
-            TextPosition(offset: lineStart),
-          );
-          offset = lineStart + 1;
-          continue;
-        }
+      if ((rect.top - lineRect.top).abs() > 0.5) {
+        final safeEnd = offset.clamp(lineStart + 1, documentLength).toInt();
+        final endForText = safeEnd.clamp(0, plainText.length).toInt();
+        final startForText = lineStart.clamp(0, endForText).toInt();
+        final containsEmbed = plainText
+            .substring(startForText, endForText)
+            .contains('\uFFFC');
+        lines.add(MeasuredCaretLine(
+          start: lineStart,
+          end: safeEnd,
+          height: math.max(lineRect.height, 1.0).toDouble(),
+          isAtomic: containsEmbed,
+        ));
+        lineStart = offset;
+        lineRect = rect;
       }
-      offset++;
     }
 
-    if (starts.length != _pageStarts.length ||
-        !_sameOffsets(starts, _pageStarts)) {
-      final selectionOffset = widget.controller.selection.baseOffset;
-      var selectedPage = 0;
-      for (var i = 0; i < starts.length; i++) {
-        if (starts[i] <= selectionOffset) selectedPage = i;
-      }
+    if (lineStart <= documentLength) {
+      final endForText = documentLength.clamp(0, plainText.length).toInt();
+      final startForText = lineStart.clamp(0, endForText).toInt();
+      lines.add(MeasuredCaretLine(
+        start: lineStart,
+        end: documentLength,
+        height: math.max(lineRect.height, 1.0).toDouble(),
+        isAtomic: plainText.substring(startForText, endForText).contains('\uFFFC'),
+      ));
+    }
+
+    final usablePageHeight = math.max(
+      1.0,
+      _viewportHeight - (widget.pageMargin * 2),
+    ).toDouble();
+    final pagination = const PageLayoutEngine().paginateCaretLines(
+      lines: lines,
+      pageHeight: usablePageHeight,
+    );
+    final starts = pagination.pages
+        .map((page) => page.fragments.isEmpty ? 0 : page.fragments.first.start)
+        .toList();
+
+    final normalizedStarts = starts.isEmpty ? <int>[0] : starts;
+    final selectionOffset = widget.controller.selection.baseOffset;
+    var selectedPage = 0;
+    for (var i = 0; i < normalizedStarts.length; i++) {
+      if (normalizedStarts[i] <= selectionOffset) selectedPage = i;
+    }
+
+    if (!_sameOffsets(normalizedStarts, _pageStarts)) {
       setState(() {
-        _pageStarts = List.unmodifiable(starts);
-        _currentPage = selectedPage.clamp(0, starts.length - 1).toInt();
+        _pageStarts = List.unmodifiable(normalizedStarts);
+        _currentPage = selectedPage.clamp(0, normalizedStarts.length - 1).toInt();
       });
-      _jumpToPage(_currentPage, render);
-    } else {
-      final selectionOffset = widget.controller.selection.baseOffset;
-      var selectedPage = 0;
-      for (var i = 0; i < starts.length; i++) {
-        if (starts[i] <= selectionOffset) selectedPage = i;
-      }
-      if (selectedPage != _currentPage) {
-        setState(() => _currentPage = selectedPage);
-      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _jumpToPage(_currentPage);
+      });
+    } else if (selectedPage != _currentPage) {
+      setState(() => _currentPage = selectedPage);
     }
   }
 
