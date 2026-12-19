@@ -116,11 +116,11 @@ class NotebookRepository {
   Future<double> loadAppBackgroundImageOpacity() async {
     final prefs = await SharedPreferences.getInstance();
     final value = prefs.getDouble(_appBackgroundImageOpacityKey) ?? 35.0;
-    return value.clamp(0.0, 100.0);
+    return value.clamp(0.0, 100.0).toDouble();
   }
 
   Future<void> saveAppBackgroundImageOpacity(double value) async {
-    final normalized = value.clamp(0.0, 100.0);
+    final normalized = value.clamp(0.0, 100.0).toDouble();
     final prefs = await SharedPreferences.getInstance();
     if (!await prefs.setDouble(_appBackgroundImageOpacityKey, normalized)) {
       throw StateError('Unable to persist app background image opacity');
