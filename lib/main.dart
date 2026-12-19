@@ -21,6 +21,7 @@ import 'models/note.dart';
 import 'data/notebook_repository.dart';
 import 'widgets/home_widget_sync.dart';
 import 'screens/theme_dialogs.dart';
+import 'widgets/app_background_layer.dart';
 
 const String _quillNoteMarker = '__quill_note_v1__';
 const String _legacyRichNoteMarker = '__rich_note_v1__';
@@ -127,7 +128,8 @@ ThemeData _buildAppTheme(String preset, String fontFamily) {
       onSecondary: const Color(0xFF202327),
       surface: surface,
     ),
-    scaffoldBackgroundColor: background,
+    scaffoldBackgroundColor: Colors.transparent,
+    extensions: <ThemeExtension<dynamic>>[AppBackgroundTheme(background)],
     appBarTheme: AppBarTheme(
       backgroundColor: appBarBackground,
       foregroundColor: foreground,
@@ -156,8 +158,10 @@ class NotebookApp extends StatelessWidget {
     localizationsDelegates: [...GlobalMaterialLocalizations.delegates, quill.FlutterQuillLocalizations.delegate],
     supportedLocales: const [Locale('fa'), Locale('en')],
     // Legacy Flutter-based dependencies still need this migration bridge.
-    // ignore: deprecated_member_use
-    builder: (context, child) => MaterialUiCompatibilityBridge(child: child!),
+    builder: (context, child) => AppBackgroundLayer(
+      // ignore: deprecated_member_use
+      child: MaterialUiCompatibilityBridge(child: child!),
+    ),
     home: const NotesPage(),
       ),
     ),
@@ -293,6 +297,8 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       final loadedTextColorPalette = await repository.loadTextColorPalette();
       final loadedAppFontFamily = await repository.loadAppInterfaceFontFamily();
       final loadedAppTheme = await repository.loadAppTheme();
+      final loadedBackgroundImagePath = await repository.loadAppBackgroundImagePath();
+      final loadedBackgroundImageOpacity = await repository.loadAppBackgroundImageOpacity();
       final loadedFullCardPreview = await repository.loadFullCardPreview();
       final loadedSmartQuoteCardEnabled = await repository.loadSmartQuoteCardEnabled();
       final loadedGlobalThemeApplied = await repository.loadGlobalThemeApplied();
@@ -322,6 +328,8 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
           ? loadedAppFontFamily
           : 'Estedad';
       appThemeName.value = ['سفید', 'سیاه', 'دودی', 'نقره‌ای'].contains(loadedAppTheme) ? loadedAppTheme : 'دودی';
+      appBackgroundImagePath.value = loadedBackgroundImagePath;
+      appBackgroundOpacity.value = loadedBackgroundImageOpacity.clamp(0.0, 100.0) / 100.0;
       if (themes.isEmpty) themes.addAll(defaultThemes);
       if (randomThemeNames.isEmpty) randomThemeNames.addAll(themes.map((theme) => theme.name));
       if (!globalThemeApplied) _randomizeNoteBackgrounds();
@@ -499,6 +507,8 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
           initialAppFontFamily:appInterfaceFontFamily.value,
           initialAppThemeName:appThemeName.value,
           initialShowSmartQuoteCard:showSmartQuoteCard,
+          initialBackgroundImagePath: appBackgroundImagePath.value,
+          initialBackgroundImageOpacity: appBackgroundOpacity.value * 100,
           onAddCustomFont:() async {
             await addCustomFont();
             return customFonts.keys.toList();
@@ -512,6 +522,8 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         randomThemeNames..clear()..addAll(result.randomThemeNames);
         textColorPalette..clear()..addAll(result.textColorPalette);        appInterfaceFontFamily.value = result.appFontFamily;
         appThemeName.value = result.appThemeName;
+        appBackgroundImagePath.value = result.backgroundImagePath;
+        appBackgroundOpacity.value = result.backgroundImageOpacity.clamp(0.0, 100.0) / 100.0;
         showSmartQuoteCard = result.showSmartQuoteCard;
       });
       await persistThemes();
@@ -519,6 +531,8 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       await repository.saveTextColorPalette(textColorPalette);
       await repository.saveAppInterfaceFontFamily(result.appFontFamily);
       await repository.saveAppTheme(result.appThemeName);
+      await repository.saveAppBackgroundImagePath(result.backgroundImagePath);
+      await repository.saveAppBackgroundImageOpacity(result.backgroundImageOpacity);
       await repository.saveSmartQuoteCardEnabled(result.showSmartQuoteCard);
       await HomeWidgetSync.refresh();
     }

@@ -16,6 +16,8 @@ class NotebookRepository {
   static const _textColorPaletteKey = 'notebook_text_color_palette';
   static const _appInterfaceFontKey = 'notebook_app_interface_font_family';
   static const _appThemeKey = 'notebook_app_theme';
+  static const _appBackgroundImagePathKey = 'notebook_app_background_image_path';
+  static const _appBackgroundImageOpacityKey = 'notebook_app_background_image_opacity';
   static const _globalThemeAppliedKey = 'notebook_global_theme_applied';
   static const _quickWidgetNoteId = 'quick_note_widget_entries';
 
@@ -95,6 +97,33 @@ class NotebookRepository {
     final prefs = await SharedPreferences.getInstance();
     if (!await prefs.setString(_appThemeKey, value)) {
       throw StateError('Unable to persist app theme');
+    }
+  }
+
+  Future<String?> loadAppBackgroundImagePath() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_appBackgroundImagePathKey);
+  }
+
+  Future<void> saveAppBackgroundImagePath(String? value) async {
+    final prefs = await SharedPreferences.getInstance();
+    final success = value == null || value.isEmpty
+        ? await prefs.remove(_appBackgroundImagePathKey)
+        : await prefs.setString(_appBackgroundImagePathKey, value);
+    if (!success) throw StateError('Unable to persist app background image path');
+  }
+
+  Future<double> loadAppBackgroundImageOpacity() async {
+    final prefs = await SharedPreferences.getInstance();
+    final value = prefs.getDouble(_appBackgroundImageOpacityKey) ?? 35.0;
+    return value.clamp(0.0, 100.0).toDouble();
+  }
+
+  Future<void> saveAppBackgroundImageOpacity(double value) async {
+    final normalized = value.clamp(0.0, 100.0).toDouble();
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setDouble(_appBackgroundImageOpacityKey, normalized)) {
+      throw StateError('Unable to persist app background image opacity');
     }
   }
 
