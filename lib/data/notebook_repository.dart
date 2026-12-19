@@ -227,6 +227,24 @@ class NotebookRepository {
     catch (_) { return <String, String>{}; }
   }
 
+  static const _pageDisplayModeKey = 'notebook_page_display_mode';
+
+  Future<String> loadPageDisplayMode() async {
+    final prefs = await SharedPreferences.getInstance();
+    final value = prefs.getString(_pageDisplayModeKey);
+    return value == 'paged' ? 'paged' : 'scroll';
+  }
+
+  Future<void> savePageDisplayMode(String value) async {
+    if (value != 'scroll' && value != 'paged') {
+      throw ArgumentError.value(value, 'value', 'Unsupported page display mode');
+    }
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setString(_pageDisplayModeKey, value)) {
+      throw StateError('Unable to persist page display mode');
+    }
+  }
+
   Future<void> saveNotes(List<Note> values) async {
     // Quick Note writes directly from its native Android Activity. If Flutter
     // was already running in the background, its in-memory list can be stale.
