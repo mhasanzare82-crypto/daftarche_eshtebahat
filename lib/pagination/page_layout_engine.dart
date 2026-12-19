@@ -130,18 +130,13 @@ class PageLayoutEngine {
 
       for (var index = 0; index < lines.length; index++) {
         final line = lines[index];
-        final lineEnd = index + 1 < lines.length
-            ? lines[index + 1].hardBreak
-                ? lines[index + 1].baseline.toInt()
-                : _lineEndOffset(painter, index)
-            : block.text.length;
-
-        // LineMetrics does not expose source offsets. Use the line's
-        // position to recover a stable UTF-16 boundary from TextPainter.
-        final startOffset = _lineStartOffset(painter, index);
+        final range = painter.getLineBoundary(TextPosition(
+          offset: _lineStartOffset(painter, index),
+        ));
+        final startOffset = range.start;
         final endOffset = index + 1 == lines.length
             ? block.text.length
-            : _lineStartOffset(painter, index + 1);
+            : range.end;
         final safeStart = math.max(lineStart, startOffset);
         final safeEnd = math.max(safeStart, endOffset);
         final lineHeight = line.height;
