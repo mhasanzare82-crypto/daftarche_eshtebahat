@@ -83,10 +83,47 @@ int _noteWordCount(String body) {
 }
 
 String _formatNoteCardDate(DateTime value) {
-  final date = value.toLocal();
-  final day = date.day.toString().padLeft(2, '0');
-  final month = date.month.toString().padLeft(2, '0');
-  return '$day/$month/${date.year}';
+  final now = DateTime.now();
+  final edited = value.toLocal();
+  final elapsed = now.difference(edited);
+
+  if (elapsed.isNegative || elapsed.inSeconds < 60) {
+    return 'همین الان';
+  }
+  if (elapsed.inMinutes < 60) {
+    return '${_toPersianDigits(elapsed.inMinutes)} دقیقه قبل';
+  }
+  if (elapsed.inHours < 24) {
+    return '${_toPersianDigits(elapsed.inHours)} ساعت قبل';
+  }
+  if (elapsed.inDays < 30) {
+    return '${_toPersianDigits(elapsed.inDays)} روز قبل';
+  }
+
+  var months = (now.year - edited.year) * 12 + now.month - edited.month;
+  DateTime monthAnchor(int count) {
+    final targetMonth = edited.month + count;
+    final year = edited.year + (targetMonth - 1) ~/ 12;
+    final month = (targetMonth - 1) % 12 + 1;
+    final lastDay = DateTime(year, month + 1, 0).day;
+    return DateTime(year, month, edited.day > lastDay ? lastDay : edited.day,
+        edited.hour, edited.minute, edited.second);
+  }
+
+  if (monthAnchor(months).isAfter(now)) months--;
+  final remainingDays = now.difference(monthAnchor(months)).inDays;
+  if (remainingDays > 0) {
+    return '${_toPersianDigits(months)} ماه و ${_toPersianDigits(remainingDays)} روز قبل';
+  }
+  return '${_toPersianDigits(months)} ماه قبل';
+}
+
+String _toPersianDigits(int number) {
+  const digits = '۰۱۲۳۴۵۶۷۸۹';
+  return number.toString().replaceAllMapped(
+    RegExp(r'[0-9]'),
+    (match) => digits[int.parse(match.group(0)!)],
+  );
 }
 
 final ValueNotifier<String> appInterfaceFontFamily = ValueNotifier<String>('Estedad');
