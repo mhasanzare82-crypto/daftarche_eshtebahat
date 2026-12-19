@@ -81,7 +81,7 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
     for (var offset = 1; offset <= documentLength; offset++) {
       final rect = render.getLocalRectForCaret(TextPosition(offset: offset));
       if ((rect.top - lineRect.top).abs() > 0.5) {
-        final safeEnd = offset.clamp(lineStart + 1, documentLength).toInt();
+        final safeEnd = offset;
         final endForText = safeEnd.clamp(0, plainText.length).toInt();
         final startForText = lineStart.clamp(0, endForText).toInt();
         final containsEmbed = plainText
