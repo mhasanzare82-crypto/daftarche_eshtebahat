@@ -7,10 +7,6 @@ import 'package:flutter_quill/flutter_quill.dart' as quill;
 import 'page_layout_engine.dart';
 
 /// Presents one Quill document in page-sized viewports.
-///
-/// Pagination reads the actual child boxes produced by Quill's RenderEditor.
-/// It never probes arbitrary document offsets and never creates split
-/// documents, so the controller, Delta, formatting and undo history stay intact.
 class PagedQuillEditor extends StatefulWidget {
   const PagedQuillEditor({
     super.key,
@@ -36,7 +32,9 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
   List<double> _pageScrollOffsets = const [0];
   int _currentPage = 0;
   double _viewportHeight = 0;
+  double _horizontalDragDistance = 0;
   bool _measureQueued = false;
+  bool _caretVisibilityQueued = false;
 
   @override
   void initState() {
@@ -74,9 +72,6 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
     final render = editorState.renderEditor;
     if (!render.hasSize) return;
 
-    // RenderEditor exposes one RenderEditableBox per Quill document segment.
-    // These boxes already know their absolute document offsets and measured
-    // layout sizes. Reading them avoids invalid caret offsets at node edges.
     final measuredBlocks = <MeasuredCaretLine>[];
     final topByStart = <int, double>{};
 
@@ -88,15 +83,12 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
       final end = start + node.length;
       final top = (child.parentData as BoxParentData).offset.dy;
       final height = child.size.height;
-
       if (height <= 0) continue;
 
       measuredBlocks.add(MeasuredCaretLine(
         start: start,
         end: end,
         height: height,
-        // A RenderEditableBox is kept as a whole layout segment. This also
-        // keeps embeds and block widgets intact rather than cutting through them.
         isAtomic: true,
       ));
       topByStart[start] = top;
@@ -132,21 +124,26 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
 
     final layoutChanged = !_sameOffsets(normalizedStarts, _pageStarts) ||
         !_sameDoubles(normalizedOffsets, _pageScrollOffsets);
+    final nextPage =
+        selectedPage.clamp(0, normalizedStarts.length - 1).toInt();
 
-    if (layoutChanged || selectedPage != _currentPage) {
+    if (layoutChanged || nextPage != _currentPage) {
       setState(() {
         _pageStarts = List.unmodifiable(normalizedStarts);
         _pageScrollOffsets = List.unmodifiable(normalizedOffsets);
-        _currentPage =
-            selectedPage.clamp(0, normalizedStarts.length - 1).toInt();
+        _currentPage = nextPage;
       });
 
-      if (layoutChanged) {
+      if (layoutChanged || nextPage != _currentPage) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _jumpToPage(_currentPage);
         });
       }
     }
+
+    // Quill normally scrolls its caret into view automatically. Paged mode
+    // disables user scrolling, so perform only the caret-driven adjustment.
+    _scheduleCaretVisibility();
   }
 
   bool _sameOffsets(List<int> first, List<int> second) {
@@ -176,8 +173,74 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
       0.0,
       _pageScrollOffsets[index] - widget.pageMargin,
     ).toDouble();
-    final maxExtent = _scrollController.position.maxScrollExtent;
-    _scrollController.jumpTo(target.clamp(0.0, maxExtent).toDouble());
+    final position = _scrollController.position;
+    _scrollController.jumpTo(
+      target.clamp(0.0, position.maxScrollExtent).toDouble(),
+    );
+  }
+
+  void _scheduleCaretVisibility() {
+    if (_caretVisibilityQueued || !mounted) return;
+    _caretVisibilityQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _caretVisibilityQueued = false;
+      if (mounted) _keepCaretVisible();
+    });
+  }
+
+  void _keepCaretVisible() {
+    if (!_scrollController.hasClients) return;
+    final editorState = _editorKey.currentState;
+    if (editorState == null) return;
+
+    final render = editorState.renderEditor;
+    if (!render.hasSize) return;
+
+    final documentLength = widget.controller.document.length;
+    if (documentLength <= 0) return;
+
+    // Query only the active caret offset. Unlike measuring every document
+    // offset, this position belongs to the current Quill selection.
+    final rawOffset = widget.controller.selection.extentOffset;
+    final caretOffset = rawOffset.clamp(0, documentLength - 1).toInt();
+    final caretRect = render.getLocalRectForCaret(
+      TextPosition(offset: caretOffset),
+    );
+
+    final position = _scrollController.position;
+    final visibleTop = widget.pageMargin;
+    final visibleBottom = position.viewportDimension - widget.pageMargin;
+    var target = position.pixels;
+
+    if (caretRect.bottom > visibleBottom) {
+      target += caretRect.bottom - visibleBottom;
+    } else if (caretRect.top < visibleTop) {
+      target -= visibleTop - caretRect.top;
+    } else {
+      return;
+    }
+
+    _scrollController.jumpTo(
+      target.clamp(0.0, position.maxScrollExtent).toDouble(),
+    );
+  }
+
+  void _handleHorizontalDragStart(DragStartDetails details) {
+    _horizontalDragDistance = 0;
+  }
+
+  void _handleHorizontalDragUpdate(DragUpdateDetails details) {
+    _horizontalDragDistance += details.primaryDelta ?? 0;
+  }
+
+  void _handleHorizontalDragEnd(DragEndDetails details) {
+    const pageTurnDistance = 56.0;
+    if (_horizontalDragDistance.abs() < pageTurnDistance) return;
+
+    // In the RTL notebook, dragging left advances to the next page;
+    // dragging right returns to the previous page.
+    _changePage(_horizontalDragDistance < 0 ? 1 : -1);
+    _horizontalDragDistance = 0;
   }
 
   void _changePage(int delta) {
@@ -187,7 +250,10 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
 
     setState(() => _currentPage = next);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _jumpToPage(next);
+      if (mounted) {
+        _jumpToPage(next);
+        _scheduleCaretVisibility();
+      }
     });
   }
 
@@ -202,7 +268,7 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        const footerHeight = 42.0;
+        const footerHeight = 30.0;
         const verticalOuterPadding = 16.0;
         final contentHeight =
             math.max(1.0, constraints.maxHeight - verticalOuterPadding)
@@ -235,45 +301,34 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
               ),
               child: Column(
                 children: [
-                  SizedBox(
-                    height: editorHeight,
-                    child: quill.QuillEditor.basic(
-                      controller: widget.controller,
-                      scrollController: _scrollController,
-                      config: quill.QuillEditorConfig(
-                        editorKey: _editorKey,
-                        // User gestures must not move the continuous document freely.
-                        // Page changes are driven by the explicit page controls.
-                        scrollPhysics: const NeverScrollableScrollPhysics(),
-                        padding: EdgeInsets.all(widget.pageMargin),
-                        placeholder: 'تایپ را آغاز کنید ...',
-                        embedBuilders: widget.embedBuilders,
+                  Expanded(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onHorizontalDragStart: _handleHorizontalDragStart,
+                      onHorizontalDragUpdate: _handleHorizontalDragUpdate,
+                      onHorizontalDragEnd: _handleHorizontalDragEnd,
+                      child: quill.QuillEditor.basic(
+                        controller: widget.controller,
+                        scrollController: _scrollController,
+                        config: quill.QuillEditorConfig(
+                          editorKey: _editorKey,
+                          // Disable manual vertical scrolling while retaining
+                          // programmatic caret/page positioning.
+                          scrollPhysics: const NeverScrollableScrollPhysics(),
+                          padding: EdgeInsets.all(widget.pageMargin),
+                          placeholder: 'تایپ را آغاز کنید ...',
+                          embedBuilders: widget.embedBuilders,
+                        ),
                       ),
                     ),
                   ),
                   SizedBox(
                     height: footerHeight,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        IconButton(
-                          tooltip: 'برگه قبلی',
-                          onPressed:
-                              _currentPage > 0 ? () => _changePage(-1) : null,
-                          icon: const Icon(Icons.chevron_right),
-                        ),
-                        Text(
-                          'برگه ${_currentPage + 1} از ${_pageStarts.length}',
-                          textDirection: TextDirection.rtl,
-                        ),
-                        IconButton(
-                          tooltip: 'برگه بعدی',
-                          onPressed: _currentPage < _pageStarts.length - 1
-                              ? () => _changePage(1)
-                              : null,
-                          icon: const Icon(Icons.chevron_left),
-                        ),
-                      ],
+                    child: Center(
+                      child: Text(
+                        'برگه ${_currentPage + 1} از ${_pageStarts.length}',
+                        textDirection: TextDirection.rtl,
+                      ),
                     ),
                   ),
                 ],
