@@ -164,3 +164,5 @@ class NotebookWidgetProvider : AppWidgetProvider() {
             try { JSONArray(raw ?: "[]") } catch (_: Exception) { JSONArray() }
     }
 }
+
+// Selection is intentionally stable; only the explicit random button changes it.
