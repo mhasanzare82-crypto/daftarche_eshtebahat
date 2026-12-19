@@ -341,20 +341,9 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
                   children: [
                     Text('$selectedCount موضوع انتخاب شده'),
                     const Spacer(),
-                    OutlinedButton.icon(
-                      onPressed: () => _moveSelected(notes),
-                      icon: const Icon(Icons.drive_file_move_outline, size: 17),
-                      label: const Text('انتقال', style: TextStyle(fontSize: 12)),
-                    ),
-                    const SizedBox(width: 6),
-                    OutlinedButton.icon(
-                      onPressed: () => _deleteSelected(notes),
-                      icon: const Icon(Icons.delete_outline, size: 17),
-                      label: const Text('حذف', style: TextStyle(fontSize: 12)),
-                    ),
                     TextButton(
                       onPressed: _clearSelection,
-                      child: const Text('لغو', style: TextStyle(fontSize: 12)),
+                      child: const Text('لغو انتخاب', style: TextStyle(fontSize: 12)),
                     ),
                   ],
                 ),
@@ -372,7 +361,7 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
                   ),
                 ),
               ),
-            ...notes.map((note) => _topicTile(group, note)),
+            ...notes.map((note) => _topicTile(group, note, notes)),
             if (!isUnfiled)
               Align(
                 alignment: Alignment.centerRight,
@@ -388,7 +377,7 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
     );
   }
 
-  Widget _topicTile(String group, Note note) {
+  Widget _topicTile(String group, Note note, List<Note> groupNotes) {
     final selected = _selectionGroup == group && _selectedIds.contains(note.id);
     return Padding(
       padding: const EdgeInsets.only(right: 12),
@@ -439,10 +428,16 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
             constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
             icon: const Icon(Icons.more_vert),
             onSelected: (value) {
+              if (value == 'delete_selected') _deleteSelected(groupNotes);
+              if (value == 'move_selected') _moveSelected(groupNotes);
               if (value == 'edit') _run(() => widget.onEditTopic(note));
               if (value == 'delete') _run(() => widget.onDeleteTopic(note));
             },
             itemBuilder: (context) => [
+              if (selecting) ...[
+                _menuItem('delete_selected', 'حذف موضوعات انتخاب‌شده'),
+                _menuItem('move_selected', 'انتقال موضوعات انتخاب‌شده'),
+              ],
               _menuItem('edit', 'ویرایش موضوع'),
               _menuItem('delete', 'حذف موضوع'),
             ],
