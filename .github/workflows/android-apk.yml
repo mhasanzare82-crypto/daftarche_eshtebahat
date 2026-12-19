@@ -6,6 +6,7 @@ on:
       - main
       - feature/global-background-image-opacity
       - feature/tree-structure-manager
+      - integration/**
   workflow_dispatch:
 
 permissions:
