@@ -80,7 +80,7 @@ String _notePlainText(String body) {
 int _noteWordCount(String body) {
   final plainText = _notePlainText(body).trim();
   if (plainText.isEmpty) return 0;
-  return plainText.split(RegExp(r'[\\s\\u200c]+')).where((word) => word.isNotEmpty).length;
+  return plainText.split(RegExp(r'[\s\u200c]+')).where((word) => word.isNotEmpty).length;
 }
 
 int _noteImageCount(Note note) {
