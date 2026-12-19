@@ -24,6 +24,23 @@ class MeasuredPaginationBlock {
   final double spacingAfter;
 }
 
+
+/// A visual line measured from the mounted editor render tree.
+/// Offsets are Quill document offsets, not character-count estimates.
+class MeasuredCaretLine {
+  const MeasuredCaretLine({
+    required this.start,
+    required this.end,
+    required this.height,
+    this.isAtomic = false,
+  });
+
+  final int start;
+  final int end;
+  final double height;
+  final bool isAtomic;
+}
+
 class PaginationFragment {
   const PaginationFragment({
     required this.blockId,
@@ -179,6 +196,51 @@ class PageLayoutEngine {
         ensureRoom(block.spacingAfter);
         used += block.spacingAfter;
       }
+    }
+
+    finishPage();
+    if (pages.isEmpty) pages.add(const PaginationPage([], 0));
+    return PaginationResult(List.unmodifiable(pages));
+  }
+
+
+  /// Paginates complete visual lines measured by the actual Quill renderer.
+  /// Lines and embed-containing lines are never split across pages.
+  PaginationResult paginateCaretLines({
+    required List<MeasuredCaretLine> lines,
+    required double pageHeight,
+  }) {
+    if (!pageHeight.isFinite || pageHeight <= 0) {
+      throw ArgumentError.value(pageHeight, 'pageHeight');
+    }
+
+    final pages = <PaginationPage>[];
+    var fragments = <PaginationFragment>[];
+    var used = 0.0;
+
+    void finishPage() {
+      if (fragments.isEmpty) return;
+      pages.add(PaginationPage(List.unmodifiable(fragments), used));
+      fragments = <PaginationFragment>[];
+      used = 0;
+    }
+
+    for (var index = 0; index < lines.length; index++) {
+      final line = lines[index];
+      final height = math.max(0.0, line.height).toDouble();
+      if (fragments.isNotEmpty && used + height > pageHeight) {
+        finishPage();
+      }
+      fragments.add(PaginationFragment(
+        blockId: 'line-$index',
+        start: line.start,
+        end: line.end,
+        height: height,
+        isAtomic: line.isAtomic,
+      ));
+      used += height;
+      // An oversized line remains intact on its own page.
+      if (height > pageHeight) finishPage();
     }
 
     finishPage();
