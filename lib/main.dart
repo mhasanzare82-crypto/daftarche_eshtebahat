@@ -23,6 +23,7 @@ import 'widgets/home_widget_sync.dart';
 import 'screens/theme_dialogs.dart';
 import 'screens/page_display_settings_page.dart';
 import 'widgets/app_background_layer.dart';
+import 'pagination/paged_quill_editor.dart';
 
 const String _quillNoteMarker = '__quill_note_v1__';
 const String _legacyRichNoteMarker = '__rich_note_v1__';
@@ -3438,41 +3439,20 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
           const SizedBox(height: 4),
           Expanded(
             child: widget.pageDisplayMode == 'paged'
-                ? Container(
-                    color: const Color(0xFFE5E7EB),
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFFEFC),
-                        borderRadius: BorderRadius.circular(3),
-                        border: Border.all(color: const Color(0xFFD8D8D8)),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x22000000),
-                            blurRadius: 7,
-                            offset: Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: quill.QuillEditor.basic(
-                        controller: controller,
-                        config: quill.QuillEditorConfig(
-                          padding: EdgeInsets.all(editorPageMargin),
-                          placeholder: 'تایپ را آغاز کنید ...',
-                          embedBuilders: [
-                            ...FlutterQuillEmbeds.editorBuilders(
-                              imageEmbedConfig: QuillEditorImageEmbedConfig(
-                                imageProviderBuilder: (context, imageUrl) {
-                                  final local = File(imageUrl);
-                                  return local.existsSync() ? FileImage(local) : null;
-                                },
-                              ),
-                            ),
-                            const HorizontalRuleEmbedBuilder(),
-                          ],
+                ? PagedQuillEditor(
+                    controller: controller,
+                    pageMargin: editorPageMargin,
+                    embedBuilders: [
+                      ...FlutterQuillEmbeds.editorBuilders(
+                        imageEmbedConfig: QuillEditorImageEmbedConfig(
+                          imageProviderBuilder: (context, imageUrl) {
+                            final local = File(imageUrl);
+                            return local.existsSync() ? FileImage(local) : null;
+                          },
                         ),
                       ),
-                    ),
+                      const HorizontalRuleEmbedBuilder(),
+                    ],
                   )
                 : quill.QuillEditor.basic(
                     controller: controller,
