@@ -86,7 +86,7 @@ String _formatNoteCardDate(DateTime value) {
   final date = value.toLocal();
   final day = date.day.toString().padLeft(2, '0');
   final month = date.month.toString().padLeft(2, '0');
-  return '${day}/${month}/${date.year}';
+  return '$day/$month/${date.year}';
 }
 
 final ValueNotifier<String> appInterfaceFontFamily = ValueNotifier<String>('Estedad');
