@@ -1,4 +1,8 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import '../models/note.dart';
 
 class ThemeManagerResult {
@@ -8,7 +12,9 @@ class ThemeManagerResult {
   final String appFontFamily;
   final String appThemeName;
   final bool showSmartQuoteCard;
-  const ThemeManagerResult(this.themes, this.randomThemeNames, this.textColorPalette, this.appFontFamily, this.appThemeName, this.showSmartQuoteCard);
+  final String? backgroundImagePath;
+  final double backgroundImageOpacity;
+  const ThemeManagerResult(this.themes, this.randomThemeNames, this.textColorPalette, this.appFontFamily, this.appThemeName, this.showSmartQuoteCard, this.backgroundImagePath, this.backgroundImageOpacity);
 }
 
 class ThemeManagerPage extends StatefulWidget {
@@ -19,6 +25,8 @@ class ThemeManagerPage extends StatefulWidget {
   final String initialAppFontFamily;
   final String initialAppThemeName;
   final bool initialShowSmartQuoteCard;
+  final String? initialBackgroundImagePath;
+  final double initialBackgroundImageOpacity;
   final Future<List<String>> Function()? onAddCustomFont;
   const ThemeManagerPage({
     super.key,
@@ -29,6 +37,8 @@ class ThemeManagerPage extends StatefulWidget {
     this.initialAppFontFamily = 'sans-serif',
     this.initialAppThemeName = 'دودی',
     this.initialShowSmartQuoteCard = true,
+    this.initialBackgroundImagePath,
+    this.initialBackgroundImageOpacity = 35,
     this.onAddCustomFont,
   });
   @override
@@ -42,6 +52,9 @@ class _ThemeManagerPageState extends State<ThemeManagerPage> {
   late String appFontFamily;
   late String appThemeName;
   late bool showSmartQuoteCard;
+  String? backgroundImagePath;
+  late double backgroundImageOpacity;
+  bool pickingBackgroundImage = false;
   double hue = 220, saturation = .06, brightness = .78;
   bool addingFonts = false;
   static const builtInFonts = ['Estedad'];
@@ -55,6 +68,8 @@ class _ThemeManagerPageState extends State<ThemeManagerPage> {
     appFontFamily = widget.initialAppFontFamily;
     appThemeName = widget.initialAppThemeName;
     showSmartQuoteCard = widget.initialShowSmartQuoteCard;
+    backgroundImagePath = widget.initialBackgroundImagePath;
+    backgroundImageOpacity = widget.initialBackgroundImageOpacity.clamp(0.0, 100.0);
   }
 
   Color get selectedColor => HSVColor.fromAHSV(1, hue, saturation, brightness).toColor();
@@ -70,6 +85,43 @@ class _ThemeManagerPageState extends State<ThemeManagerPage> {
       if (mounted) setState(() => addingFonts = false);
     }
   }
+
+
+  Future<void> pickAppBackgroundImage() async {
+    if (pickingBackgroundImage) return;
+    setState(() => pickingBackgroundImage = true);
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 92,
+      );
+      if (picked == null) return;
+      final documents = await getApplicationDocumentsDirectory();
+      final directory = Directory('${documents.path}/app_background');
+      if (!await directory.exists()) await directory.create(recursive: true);
+      final extension = picked.name.contains('.')
+          ? picked.name.split('.').last.toLowerCase()
+          : 'jpg';
+      final safeExtension = RegExp(r'^[a-z0-9]{2,5}$').hasMatch(extension)
+          ? extension
+          : 'jpg';
+      final destination = File(
+        '${directory.path}/background_${DateTime.now().microsecondsSinceEpoch}.$safeExtension',
+      );
+      await File(picked.path).copy(destination.path);
+      if (mounted) setState(() => backgroundImagePath = destination.path);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('انتخاب تصویر انجام نشد: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => pickingBackgroundImage = false);
+    }
+  }
+
+  void clearAppBackgroundImage() => setState(() => backgroundImagePath = null);
 
   void addSelectedBackgroundColor() {
     final color = selectedColor;
@@ -165,7 +217,91 @@ class _ThemeManagerPageState extends State<ThemeManagerPage> {
             const SizedBox(height: 22),
             const Divider(),
             const SizedBox(height: 12),
-            _sectionTitle('۳. انتخاب رنگ', Icons.palette_outlined),
+
+            const Divider(),
+            const SizedBox(height: 12),
+            _sectionTitle('۳. تصویر پس‌زمینه برنامه', Icons.wallpaper_outlined),
+            const SizedBox(height: 6),
+            const Text(
+              'یک تصویر برای پس‌زمینه صفحه اصلی و بخش‌های مختلف برنامه انتخاب کن و میزان نمایان‌بودن آن را تنظیم کن.',
+              style: TextStyle(fontSize: 12, color: Colors.black54),
+            ),
+            const SizedBox(height: 10),
+            if (backgroundImagePath != null)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: Image.file(
+                  File(backgroundImagePath!),
+                  height: 150,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => Container(
+                    height: 100,
+                    alignment: Alignment.center,
+                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                    child: const Text('تصویر ذخیره‌شده در دسترس نیست؛ تصویر دیگری انتخاب کن.'),
+                  ),
+                ),
+              )
+            else
+              Container(
+                height: 100,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Theme.of(context).dividerColor),
+                ),
+                child: const Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.image_outlined, size: 30),
+                    SizedBox(height: 6),
+                    Text('هنوز تصویری انتخاب نشده است'),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: pickingBackgroundImage ? null : pickAppBackgroundImage,
+                  icon: pickingBackgroundImage
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.photo_library_outlined),
+                  label: Text(pickingBackgroundImage ? 'در حال انتخاب...' : 'انتخاب تصویر'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                onPressed: backgroundImagePath == null ? null : clearAppBackgroundImage,
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('حذف تصویر'),
+              ),
+            ]),
+            const SizedBox(height: 8),
+            Row(children: [
+              const Expanded(
+                child: Text('شفافیت تصویر در بخش‌های برنامه', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+              ),
+              Text('${backgroundImageOpacity.round()}٪', style: const TextStyle(fontWeight: FontWeight.bold)),
+            ]),
+            Slider(
+              value: backgroundImageOpacity,
+              min: 0,
+              max: 100,
+              divisions: 100,
+              label: '${backgroundImageOpacity.round()}٪',
+              onChanged: backgroundImagePath == null
+                  ? null
+                  : (value) => setState(() => backgroundImageOpacity = value),
+            ),
+            const Text(
+              'صفر درصد: تصویر پنهان است؛ ۱۰۰ درصد: تصویر با وضوح کامل نمایش داده می‌شود. محتوای کارت‌ها و نوشته‌ها تغییر نمی‌کند.',
+              style: TextStyle(fontSize: 11, color: Colors.black54),
+            ),
+            const SizedBox(height: 18),
+            _sectionTitle('۴. انتخاب رنگ', Icons.palette_outlined),
             const SizedBox(height: 8),
             const Text('سه اسلایدر را تنظیم کن و سپس رنگ انتخاب‌شده را به پالت پس‌زمینه یا پالت رنگ متن اضافه کن.', style: TextStyle(fontSize: 12, color: Colors.black54)),
             const SizedBox(height: 12),
@@ -243,7 +379,7 @@ class _ThemeManagerPageState extends State<ThemeManagerPage> {
             FilledButton.icon(
               onPressed: () {
                 final names = palette.map((item) => item.name).toList();
-                Navigator.pop(context, ThemeManagerResult([...palette], names, [...textColorPalette], appFontFamily, appThemeName, showSmartQuoteCard));
+                Navigator.pop(context, ThemeManagerResult([...palette], names, [...textColorPalette], appFontFamily, appThemeName, showSmartQuoteCard, backgroundImagePath, backgroundImageOpacity));
               },
               icon: const Icon(Icons.save_outlined),
               label: const Text('ذخیره تنظیمات'),
