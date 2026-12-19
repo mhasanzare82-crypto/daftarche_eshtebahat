@@ -21,6 +21,7 @@ import 'models/note.dart';
 import 'data/notebook_repository.dart';
 import 'widgets/home_widget_sync.dart';
 import 'screens/theme_dialogs.dart';
+import 'screens/page_display_settings_page.dart';
 import 'widgets/app_background_layer.dart';
 
 const String _quillNoteMarker = '__quill_note_v1__';
@@ -253,6 +254,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   final textColorPalette=<int>[];
   bool showPinnedOnly=false;
   bool fullCardPreview = false;
+  String pageDisplayMode = 'scroll';
   bool showSmartQuoteCard = true;
   bool isSearchExpanded=false;
   final noteBackgroundColors=<String, int>{};
@@ -349,6 +351,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       final loadedBackgroundImagePath = await repository.loadAppBackgroundImagePath();
       final loadedBackgroundImageOpacity = await repository.loadAppBackgroundImageOpacity();
       final loadedFullCardPreview = await repository.loadFullCardPreview();
+      final loadedPageDisplayMode = await repository.loadPageDisplayMode();
       final loadedSmartQuoteCardEnabled = await repository.loadSmartQuoteCardEnabled();
       final loadedGlobalThemeApplied = await repository.loadGlobalThemeApplied();
       notes.addAll(loadedNotes);
@@ -360,6 +363,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       pinnedNoteIds.addAll(loadedPinnedNoteIds);
       pinnedFolderIds.addAll(loadedPinnedFolderIds);
       fullCardPreview = loadedFullCardPreview;
+      pageDisplayMode = loadedPageDisplayMode;
       showSmartQuoteCard = loadedSmartQuoteCardEnabled;
       globalThemeApplied = loadedGlobalThemeApplied;
       textColorPalette.addAll(loadedTextColorPalette);
@@ -543,6 +547,30 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         onTogglePin: togglePinnedFolder,
       ),
     );
+  }
+
+  Future<void> managePageDisplaySettings() async {
+    final selectedMode = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => PageDisplaySettingsPage(initialMode: pageDisplayMode),
+      ),
+    );
+    if (selectedMode == null || !mounted || selectedMode == pageDisplayMode) return;
+    try {
+      await repository.savePageDisplayMode(selectedMode);
+      if (mounted) setState(() => pageDisplayMode = selectedMode);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تنظیمات صفحه ذخیره شد.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('ذخیره تنظیمات صفحه ناموفق بود: $error')),
+        );
+      }
+    }
   }
 
   Future<void> manageThemes() async {
@@ -731,7 +759,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         ? availableFonts[Random().nextInt(availableFonts.length)]
         : selected.fontFamily;
     final initialTheme = NoteTheme(selected.name, selected.backgroundColor, selected.textColor, selectedFont);
-    final result=await Navigator.push<Note>(context,MaterialPageRoute(builder:(_)=>EditorPage(note:note,searchQuery:searchQuery,themes:themes,customFonts:customFonts.keys.toList(),previousTitles:notes.map((item)=>item.title.trim()).where((value)=>value.isNotEmpty).toSet().toList(),existingNotes:List<Note>.of(notes),initialTheme:initialTheme,initialFolderId:note?.folderId??selectedFolderId,backgroundColorOverride:note == null ? null : _backgroundColorFor(note),onAutoSave:(draft) async { if(!mounted)return; setState(() { final i=notes.indexWhere((n)=>n.id==draft.id); if(i<0){notes.add(draft);}else{notes[i]=draft;} }); await persist(); },onShowNoteMenu:(draft,onSave)=>showNoteMenu(draft,onSave:onSave))));
+    final result=await Navigator.push<Note>(context,MaterialPageRoute(builder:(_)=>EditorPage(note:note,searchQuery:searchQuery,themes:themes,customFonts:customFonts.keys.toList(),previousTitles:notes.map((item)=>item.title.trim()).where((value)=>value.isNotEmpty).toSet().toList(),existingNotes:List<Note>.of(notes),initialTheme:initialTheme,initialFolderId:note?.folderId??selectedFolderId,backgroundColorOverride:note == null ? null : _backgroundColorFor(note),pageDisplayMode:pageDisplayMode,onAutoSave:(draft) async { if(!mounted)return; setState(() { final i=notes.indexWhere((n)=>n.id==draft.id); if(i<0){notes.add(draft);}else{notes[i]=draft;} }); await persist(); },onShowNoteMenu:(draft,onSave)=>showNoteMenu(draft,onSave:onSave))));
     if(result==null){_refreshFeaturedNote();return;}
     setState(() { final i=notes.indexWhere((n)=>n.id==result.id); if(i<0){notes.add(result);}else{notes[i]=result;} if(featuredNote?.id==result.id)featuredNote=result; });
     await persist();
@@ -1628,7 +1656,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       return pinOrder!=0?pinOrder:a.name.compareTo(b.name);
     });
     return Directionality(textDirection:TextDirection.rtl,child:Scaffold(
-      appBar:AppBar(title:_selectionMode ? Text('${_selectedNoteIds.length} یادداشت انتخاب‌شده',style:const TextStyle(fontWeight:FontWeight.bold)) : null,leading:_selectionMode?IconButton(tooltip:'لغو انتخاب',onPressed:_clearSelection,icon:const Icon(Icons.close)):null,actions:_selectionMode?[IconButton(tooltip:'انتخاب همه',onPressed:_selectAllVisibleNotes,icon:const Icon(Icons.select_all)),IconButton(tooltip:'تغییر تم گروهی',onPressed:_changeSelectedNotesTheme,icon:const Icon(Icons.palette_outlined)),IconButton(tooltip:'انتقال گروهی',onPressed:_moveSelectedNotes,icon:const Icon(Icons.drive_file_move_outline)),IconButton(tooltip:'خروجی گروهی DOCX',onPressed:_exportSelectedNotes,icon:const Icon(Icons.archive_outlined)),IconButton(tooltip:'حذف گروهی',onPressed:_deleteSelectedNotes,icon:const Icon(Icons.delete_outline,color:Colors.red))]:[PopupMenuButton<String>(tooltip:'گزینه‌های بیشتر',onSelected:(value){if(value=='theme_random')_applyThemeToAllNotes(randomize:true);if(value=='theme_manage')manageThemes();if(value=='import')importDocx();if(value=='export')exportDocx(notes);if(value=='backup')createBackup();if(value=='restore')restoreBackup();if(value=='preview_full')_setFullCardPreview(true);if(value=='preview_summary')_setFullCardPreview(false);},itemBuilder:(context)=>[PopupMenuItem(value:'preview_full',child:ListTile(leading:Icon(Icons.view_agenda_outlined),title:Text('نمایش کامل کارت'))),PopupMenuItem(value:'preview_summary',child:ListTile(leading:Icon(Icons.view_stream_outlined),title:Text('نمایش خلاصه کارت'))),PopupMenuDivider(),PopupMenuItem<String>(value:'theme_manage',child:ListTile(leading:Icon(Icons.palette_outlined),title:Text('مدیریت تم'))),PopupMenuItem(value:'theme_random',child:ListTile(leading:Icon(Icons.shuffle_rounded),title:Text('تم تصادفی برای همه نوشته‌ها'))),PopupMenuItem<String>(value:'theme_choose',onTap:(){WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _applyThemeToAllNotes(randomize:false); });},child:ListTile(leading:Icon(Icons.palette_outlined),title:Text('انتخاب یک تم برای همه نوشته‌ها'))),PopupMenuDivider(),PopupMenuItem(value:'import',child:ListTile(leading:Icon(Icons.file_open),title:Text('ورود گروهی DOCX'))),PopupMenuItem(value:'export',child:ListTile(leading:Icon(Icons.file_download),title:Text('خروجی گروهی DOCX'))),PopupMenuDivider(),PopupMenuItem(value:'backup',child:ListTile(leading:Icon(Icons.backup_outlined),title:Text('ساخت فایل پشتیبان'))),PopupMenuItem(value:'restore',child:ListTile(leading:Icon(Icons.settings_backup_restore),title:Text('بازیابی فایل پشتیبان')))])]),
+      appBar:AppBar(title:_selectionMode ? Text('${_selectedNoteIds.length} یادداشت انتخاب‌شده',style:const TextStyle(fontWeight:FontWeight.bold)) : null,leading:_selectionMode?IconButton(tooltip:'لغو انتخاب',onPressed:_clearSelection,icon:const Icon(Icons.close)):null,actions:_selectionMode?[IconButton(tooltip:'انتخاب همه',onPressed:_selectAllVisibleNotes,icon:const Icon(Icons.select_all)),IconButton(tooltip:'تغییر تم گروهی',onPressed:_changeSelectedNotesTheme,icon:const Icon(Icons.palette_outlined)),IconButton(tooltip:'انتقال گروهی',onPressed:_moveSelectedNotes,icon:const Icon(Icons.drive_file_move_outline)),IconButton(tooltip:'خروجی گروهی DOCX',onPressed:_exportSelectedNotes,icon:const Icon(Icons.archive_outlined)),IconButton(tooltip:'حذف گروهی',onPressed:_deleteSelectedNotes,icon:const Icon(Icons.delete_outline,color:Colors.red))]:[PopupMenuButton<String>(tooltip:'گزینه‌های بیشتر',onSelected:(value){if(value=='theme_random')_applyThemeToAllNotes(randomize:true);if(value=='theme_manage')manageThemes();if(value=='page_display_settings')managePageDisplaySettings();if(value=='import')importDocx();if(value=='export')exportDocx(notes);if(value=='backup')createBackup();if(value=='restore')restoreBackup();if(value=='preview_full')_setFullCardPreview(true);if(value=='preview_summary')_setFullCardPreview(false);},itemBuilder:(context)=>[PopupMenuItem(value:'preview_full',child:ListTile(leading:Icon(Icons.view_agenda_outlined),title:Text('نمایش کامل کارت'))),PopupMenuItem(value:'preview_summary',child:ListTile(leading:Icon(Icons.view_stream_outlined),title:Text('نمایش خلاصه کارت'))),PopupMenuDivider(),PopupMenuItem<String>(value:'theme_manage',child:ListTile(leading:Icon(Icons.palette_outlined),title:Text('مدیریت تم'))),PopupMenuItem<String>(value:'page_display_settings',child:ListTile(leading:Icon(Icons.auto_stories_outlined),title:Text('تنظیمات صفحه'))),PopupMenuItem(value:'theme_random',child:ListTile(leading:Icon(Icons.shuffle_rounded),title:Text('تم تصادفی برای همه نوشته‌ها'))),PopupMenuItem<String>(value:'theme_choose',onTap:(){WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _applyThemeToAllNotes(randomize:false); });},child:ListTile(leading:Icon(Icons.palette_outlined),title:Text('انتخاب یک تم برای همه نوشته‌ها'))),PopupMenuDivider(),PopupMenuItem(value:'import',child:ListTile(leading:Icon(Icons.file_open),title:Text('ورود گروهی DOCX'))),PopupMenuItem(value:'export',child:ListTile(leading:Icon(Icons.file_download),title:Text('خروجی گروهی DOCX'))),PopupMenuDivider(),PopupMenuItem(value:'backup',child:ListTile(leading:Icon(Icons.backup_outlined),title:Text('ساخت فایل پشتیبان'))),PopupMenuItem(value:'restore',child:ListTile(leading:Icon(Icons.settings_backup_restore),title:Text('بازیابی فایل پشتیبان')))])]),
       // In this RTL page, startFloat anchors the action group to the
       // physical right edge. The first child is therefore the rightmost one.
       floatingActionButtonLocation: FloatingActionButtonLocation.startFloat,
@@ -2257,7 +2285,8 @@ class EditorPage extends StatefulWidget {
   final NoteTheme initialTheme;
   final String? initialFolderId;
   final int? backgroundColorOverride;
-  const EditorPage({super.key,this.note,this.searchQuery,required this.themes,required this.customFonts,required this.previousTitles,required this.existingNotes,required this.initialTheme,required this.onAutoSave,required this.onShowNoteMenu, this.initialFolderId, this.backgroundColorOverride});
+  final String pageDisplayMode;
+  const EditorPage({super.key,this.note,this.searchQuery,required this.themes,required this.customFonts,required this.previousTitles,required this.existingNotes,required this.initialTheme,required this.onAutoSave,required this.onShowNoteMenu, this.initialFolderId, this.backgroundColorOverride, this.pageDisplayMode = 'scroll'});
   @override
   State<EditorPage> createState()=>_EditorPageState();
 }
@@ -3382,24 +3411,61 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
           ),
           const SizedBox(height: 4),
           Expanded(
-            child: quill.QuillEditor.basic(
-              controller: controller,
-              config: quill.QuillEditorConfig(
-                padding: EdgeInsets.all(editorPageMargin),
-                placeholder: 'تایپ را آغاز کنید ...',
-                embedBuilders: [
-                  ...FlutterQuillEmbeds.editorBuilders(
-                    imageEmbedConfig: QuillEditorImageEmbedConfig(
-                      imageProviderBuilder: (context, imageUrl) {
-                        final local = File(imageUrl);
-                        return local.existsSync() ? FileImage(local) : null;
-                      },
+            child: widget.pageDisplayMode == 'paged'
+                ? Container(
+                    color: const Color(0xFFE5E7EB),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFFEFC),
+                        borderRadius: BorderRadius.circular(3),
+                        border: Border.all(color: const Color(0xFFD8D8D8)),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x22000000),
+                            blurRadius: 7,
+                            offset: Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: quill.QuillEditor.basic(
+                        controller: controller,
+                        config: quill.QuillEditorConfig(
+                          padding: EdgeInsets.all(editorPageMargin),
+                          placeholder: 'تایپ را آغاز کنید ...',
+                          embedBuilders: [
+                            ...FlutterQuillEmbeds.editorBuilders(
+                              imageEmbedConfig: QuillEditorImageEmbedConfig(
+                                imageProviderBuilder: (context, imageUrl) {
+                                  final local = File(imageUrl);
+                                  return local.existsSync() ? FileImage(local) : null;
+                                },
+                              ),
+                            ),
+                            const HorizontalRuleEmbedBuilder(),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                : quill.QuillEditor.basic(
+                    controller: controller,
+                    config: quill.QuillEditorConfig(
+                      padding: EdgeInsets.all(editorPageMargin),
+                      placeholder: 'تایپ را آغاز کنید ...',
+                      embedBuilders: [
+                        ...FlutterQuillEmbeds.editorBuilders(
+                          imageEmbedConfig: QuillEditorImageEmbedConfig(
+                            imageProviderBuilder: (context, imageUrl) {
+                              final local = File(imageUrl);
+                              return local.existsSync() ? FileImage(local) : null;
+                            },
+                          ),
+                        ),
+                        const HorizontalRuleEmbedBuilder(),
+                      ],
                     ),
                   ),
-                  const HorizontalRuleEmbedBuilder(),
-                ],
-              ),
-            ),
           ),
           const Divider(height: 1),
           if (audioPaths.isNotEmpty)
