@@ -42,7 +42,7 @@ class AppBackgroundLayer extends StatelessWidget {
               Positioned.fill(
                 child: IgnorePointer(
                   child: Opacity(
-                    opacity: opacity.clamp(0.0, 1.0),
+                    opacity: opacity.clamp(0.0, 1.0).toDouble(),
                     child: Image.file(
                       File(imagePath),
                       fit: BoxFit.cover,
