@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import '../models/note.dart';
 
@@ -39,6 +41,41 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
   final Set<String> _expanded = <String>{};
   final Set<String> _selectedIds = <String>{};
   String? _selectionGroup;
+  Timer? _topicPressTimer;
+  Offset? _topicPressOrigin;
+  bool _longPressTriggered = false;
+
+  void _startTopicPress(String group, Note note, PointerDownEvent event) {
+    _topicPressTimer?.cancel();
+    _topicPressOrigin = event.position;
+    _longPressTriggered = false;
+    _topicPressTimer = Timer(const Duration(seconds: 1), () {
+      if (!mounted) return;
+      final selected = _selectionGroup == group && _selectedIds.contains(note.id);
+      _longPressTriggered = true;
+      _toggleSelection(group, note, !selected);
+    });
+  }
+
+  void _moveTopicPress(PointerMoveEvent event) {
+    final origin = _topicPressOrigin;
+    if (origin != null && (event.position - origin).distance > 12) {
+      _topicPressTimer?.cancel();
+      _topicPressTimer = null;
+    }
+  }
+
+  void _endTopicPress() {
+    _topicPressTimer?.cancel();
+    _topicPressTimer = null;
+    _topicPressOrigin = null;
+  }
+
+  @override
+  void dispose() {
+    _topicPressTimer?.cancel();
+    super.dispose();
+  }
 
   Future<void> _run(Future<void> Function() action) async {
     await action();
@@ -355,7 +392,15 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
     final selected = _selectionGroup == group && _selectedIds.contains(note.id);
     return Padding(
       padding: const EdgeInsets.only(right: 12),
-      child: ListTile(
+      child: Listener(
+        onPointerDown: (event) => _startTopicPress(group, note, event),
+        onPointerMove: _moveTopicPress,
+        onPointerUp: (_) => _endTopicPress(),
+        onPointerCancel: (_) {
+          _endTopicPress();
+          _longPressTriggered = false;
+        },
+        child: ListTile(
         dense: true,
         visualDensity: const VisualDensity(vertical: -1),
         selected: selected,
@@ -374,8 +419,11 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
           note.updated.toLocal().toString().substring(0, 16),
           style: const TextStyle(fontSize: 11),
         ),
-        onLongPress: () => _toggleSelection(group, note, !selected),
         onTap: () {
+          if (_longPressTriggered) {
+            _longPressTriggered = false;
+            return;
+          }
           if (_selectionGroup == group && _selectedIds.isNotEmpty) {
             _toggleSelection(group, note, !selected);
           } else {
@@ -399,6 +447,7 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
               _menuItem('delete', 'حذف موضوع'),
             ],
           ),
+        ),
         ),
       ),
     );
