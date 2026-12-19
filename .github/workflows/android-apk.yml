@@ -1,12 +1,7 @@
 name: Android APK
 
 on:
-  push:
-    branches:
-      - main
-      - 'feature/**'
-      - 'fix/**'
-      - feature/global-background-image-opacity
+  # Legacy page-navigation branch: automatic builds are intentionally disabled.
   workflow_dispatch:
 
 permissions:
