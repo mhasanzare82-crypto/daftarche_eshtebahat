@@ -104,9 +104,9 @@ List<String> _smartQuoteSegments(String body) {
         if (insert is String) {
           stream.write(insert);
         } else if (insert is Map && insert['horizontalRule'] == true) {
-          stream.write('\\n__SMART_QUOTE_HR_SEPARATOR__\\n');
+          stream.write('\n__SMART_QUOTE_HR_SEPARATOR__\n');
         } else if (insert is Map) {
-          stream.write('\\n');
+          stream.write('\n');
         }
       }
     } catch (_) {
@@ -118,9 +118,9 @@ List<String> _smartQuoteSegments(String body) {
       if (type == 'text') {
         stream.write(block['text'] as String? ?? '');
       } else if (type == 'horizontalRule' || type == 'divider' || type == 'separator') {
-        stream.write('\\n__SMART_QUOTE_HR_SEPARATOR__\\n');
+        stream.write('\n__SMART_QUOTE_HR_SEPARATOR__\n');
       } else if (type == 'image') {
-        stream.write('\\n');
+        stream.write('\n');
       }
     }
   } else {
@@ -129,11 +129,11 @@ List<String> _smartQuoteSegments(String body) {
 
   final content = stream.toString();
   final separatorPattern = RegExp(
-    r'(?m)^[ \\t]*-{5,}[ \\t]*\\r?$|__SMART_QUOTE_HR_SEPARATOR__',
+    r'(?m)^[ \t]*-{5,}[ \t]*\r?$|__SMART_QUOTE_HR_SEPARATOR__',
   );
   final separators = separatorPattern.allMatches(content).toList();
   if (separators.isEmpty) {
-    final preview = _notePlainText(body).split(RegExp(r'[\\r\\n]')).first.trim();
+    final preview = _notePlainText(body).split(RegExp(r'[\r\n]')).first.trim();
     return preview.isEmpty ? const <String>[] : <String>[preview];
   }
 
@@ -1963,7 +1963,6 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
             child: Builder(builder: (context) {
               const background = Color(0xFF17191C);
               const foreground = Color(0xFFE5E7EA);
-              const accent = Color(0xFF454B52);
               return Material(
                 color: background,
                 borderRadius: BorderRadius.circular(22),
@@ -1988,7 +1987,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                       children: [
                         const SizedBox(height: 2),
                         Text(
-                          featuredNote!.title.isEmpty ? 'بدون عنوان' : featuredNote!.title,
+                          featuredNote!.title.trim().isEmpty ? 'بدون عنوان' : featuredNote!.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.start,
