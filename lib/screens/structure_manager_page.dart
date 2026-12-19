@@ -38,8 +38,7 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
     _expanded.addAll(widget.folders.map((folder) => folder.id));
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Future<void> _run(Future<void> Function() action) async {\n    await action();\n    if (mounted) setState(() {});\n  }\n\n  @override\n  Widget build(BuildContext context) {
     final unfiled = widget.notes.where((note) => note.folderId == null).toList()
       ..sort((a, b) => b.updated.compareTo(a.updated));
     final folders = List<NoteFolder>.of(widget.folders)
@@ -53,13 +52,13 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
           actions: [
             IconButton(
               tooltip: 'ایجاد پوشه',
-              onPressed: widget.onCreateFolder,
+              onPressed: () => _run(widget.onCreateFolder),
               icon: const Icon(Icons.create_new_folder_outlined),
             ),
           ],
         ),
         floatingActionButton: FloatingActionButton.extended(
-          onPressed: () => widget.onCreateTopic(null),
+          onPressed: () => _run(() => widget.onCreateTopic(null)),
           icon: const Icon(Icons.note_add_outlined),
           label: const Text('موضوع جدید'),
         ),
@@ -121,9 +120,9 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
                       trailing: PopupMenuButton<String>(
                         onSelected: (value) {
                           if (value == 'open') widget.onOpenFolder(folder);
-                          if (value == 'add') widget.onCreateTopic(folder.id);
-                          if (value == 'rename') widget.onRenameFolder(folder);
-                          if (value == 'delete') widget.onDeleteFolder(folder);
+                          if (value == 'add') _run(() => widget.onCreateTopic(folder.id));
+                          if (value == 'rename') _run(() => widget.onRenameFolder(folder));
+                          if (value == 'delete') _run(() => widget.onDeleteFolder(folder));
                         },
                         itemBuilder: (context) => const [
                           PopupMenuItem(value: 'open', child: Text('ورود به پوشه')),
@@ -147,7 +146,7 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
                       Align(
                         alignment: Alignment.centerRight,
                         child: TextButton.icon(
-                          onPressed: () => widget.onCreateTopic(folder.id),
+                          onPressed: () => _run(() => widget.onCreateTopic(folder.id)),
                           icon: const Icon(Icons.add, size: 18),
                           label: const Text('افزودن موضوع'),
                         ),
@@ -174,7 +173,7 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
       const SizedBox(width: 8),
       Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.bold))),
       Text('$count'),
-      IconButton(tooltip: 'ایجاد موضوع', onPressed: onAdd, icon: const Icon(Icons.add_circle_outline)),
+      IconButton(tooltip: 'ایجاد موضوع', onPressed: () => _run(onAdd), icon: const Icon(Icons.add_circle_outline)),
     ],
   );
 
@@ -185,11 +184,11 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
       leading: const Icon(Icons.topic_outlined, size: 20),
       title: Text(note.title.trim().isEmpty ? 'بدون عنوان' : note.title, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(note.updated.toLocal().toString().substring(0, 16), style: const TextStyle(fontSize: 11)),
-      onTap: () => widget.onEditTopic(note),
+      onTap: () => _run(() => widget.onEditTopic(note)),
       trailing: PopupMenuButton<String>(
         onSelected: (value) {
-          if (value == 'edit') widget.onEditTopic(note);
-          if (value == 'delete') widget.onDeleteTopic(note);
+          if (value == 'edit') _run(() => widget.onEditTopic(note));
+          if (value == 'delete') _run(() => widget.onDeleteTopic(note));
         },
         itemBuilder: (context) => const [
           PopupMenuItem(value: 'edit', child: Text('ویرایش موضوع')),
