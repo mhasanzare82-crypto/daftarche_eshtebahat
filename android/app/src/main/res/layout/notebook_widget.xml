@@ -5,17 +5,8 @@
     android:layout_height="match_parent"
     android:background="@drawable/notebook_widget_background"
     android:orientation="vertical"
-    android:padding="12dp"
+    android:padding="10dp"
     android:layoutDirection="locale">
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="باکس هوشمند"
-        android:textColor="#AEB8C5"
-        android:textSize="11sp"
-        android:gravity="center"
-        android:paddingBottom="7dp" />
 
     <LinearLayout
         android:id="@+id/widget_quote_content"
