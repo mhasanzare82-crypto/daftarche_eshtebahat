@@ -32,9 +32,7 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
   List<double> _pageScrollOffsets = const [0];
   int _currentPage = 0;
   double _viewportHeight = 0;
-  int? _activePointer;
-  Offset? _pointerDownPosition;
-  Offset? _latestPointerPosition;
+  double _horizontalDragDistance = 0;
   bool _measureQueued = false;
   bool _caretVisibilityQueued = false;
 
@@ -228,45 +226,33 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
     );
   }
 
-  // Observe raw pointer events so Quill's text-selection/scroll recognizers
-  // cannot win the gesture arena before page navigation sees the swipe.
-  void _handlePointerDown(PointerDownEvent event) {
-    if (_activePointer != null) return;
-    _activePointer = event.pointer;
-    _pointerDownPosition = event.position;
-    _latestPointerPosition = event.position;
+  // A horizontal drag recognizer participates in Flutter's gesture arena.
+  // It wins against vertical scrolling only for a deliberate horizontal swipe,
+  // while taps and long-press text selection remain handled by Quill.
+  void _handleHorizontalDragStart(DragStartDetails details) {
+    _horizontalDragDistance = 0;
   }
 
-  void _handlePointerMove(PointerMoveEvent event) {
-    if (event.pointer != _activePointer) return;
-    _latestPointerPosition = event.position;
+  void _handleHorizontalDragUpdate(DragUpdateDetails details) {
+    _horizontalDragDistance += details.delta.dx;
   }
 
-  void _finishPointer(int pointer) {
-    if (pointer != _activePointer) return;
-    final start = _pointerDownPosition;
-    final end = _latestPointerPosition;
-    _activePointer = null;
-    _pointerDownPosition = null;
-    _latestPointerPosition = null;
-    if (start == null || end == null) return;
+  void _handleHorizontalDragEnd(DragEndDetails details) {
+    const minimumDistance = 48.0;
+    const minimumVelocity = 250.0;
+    final distance = _horizontalDragDistance;
+    final velocity = details.primaryVelocity ?? 0;
+    _horizontalDragDistance = 0;
 
-    final dx = end.dx - start.dx;
-    final dy = end.dy - start.dy;
-    const pageTurnDistance = 64.0;
-    // Require a deliberate horizontal gesture; vertical movement remains
-    // available for normal editor interactions and must not turn pages.
-    if (dx.abs() < pageTurnDistance || dx.abs() < dy.abs() * 1.25) return;
+    if (distance.abs() < minimumDistance &&
+        velocity.abs() < minimumVelocity) {
+      return;
+    }
 
-    // In the RTL notebook, dragging left advances; dragging right returns.
-    _changePage(dx < 0 ? 1 : -1);
+    // In the RTL notebook, dragging left advances and dragging right returns.
+    final direction = distance.abs() >= minimumDistance ? distance : velocity;
+    _changePage(direction < 0 ? 1 : -1);
   }
-
-  void _handlePointerUp(PointerUpEvent event) =>
-      _finishPointer(event.pointer);
-
-  void _handlePointerCancel(PointerCancelEvent event) =>
-      _finishPointer(event.pointer);
 
   void _changePage(int delta) {
     final next =
@@ -302,7 +288,7 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        const footerHeight = 30.0;
+        const footerHeight = 72.0;
         const verticalOuterPadding = 16.0;
         final contentHeight =
             math.max(1.0, constraints.maxHeight - verticalOuterPadding)
@@ -336,12 +322,11 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
               child: Column(
                 children: [
                   Expanded(
-                    child: Listener(
-                      behavior: HitTestBehavior.translucent,
-                      onPointerDown: _handlePointerDown,
-                      onPointerMove: _handlePointerMove,
-                      onPointerUp: _handlePointerUp,
-                      onPointerCancel: _handlePointerCancel,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onHorizontalDragStart: _handleHorizontalDragStart,
+                      onHorizontalDragUpdate: _handleHorizontalDragUpdate,
+                      onHorizontalDragEnd: _handleHorizontalDragEnd,
                       child: quill.QuillEditor.basic(
                         controller: widget.controller,
                         scrollController: _scrollController,
@@ -359,10 +344,40 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
                   ),
                   SizedBox(
                     height: footerHeight,
-                    child: Center(
-                      child: Text(
-                        'برگه ${_currentPage + 1} از ${_pageStarts.length}',
-                        textDirection: TextDirection.rtl,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: OutlinedButton(
+                                    onPressed: _currentPage > 0
+                                        ? () => _changePage(-1)
+                                        : null,
+                                    child: const Text('برگه قبلی'),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: OutlinedButton(
+                                    onPressed: _currentPage < _pageStarts.length - 1
+                                        ? () => _changePage(1)
+                                        : null,
+                                    child: const Text('برگه بعدی'),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'برگه ${_currentPage + 1} از ${_pageStarts.length}',
+                            textDirection: TextDirection.rtl,
+                          ),
+                        ],
                       ),
                     ),
                   ),
