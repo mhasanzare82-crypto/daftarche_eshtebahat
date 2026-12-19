@@ -89,7 +89,7 @@ class PageLayoutEngine {
 
     for (final block in blocks) {
       if (block.kind == PaginationBlockKind.atomic) {
-        final blockHeight = math.max(0, block.height);
+        final blockHeight = math.max(0.0, block.height);
         ensureRoom(blockHeight);
         // An object taller than a page is kept intact on its own overflowing
         // page. It is never split and the loop always advances.
@@ -198,6 +198,4 @@ class PageLayoutEngine {
     return position.offset.clamp(0, painter.text?.toPlainText().length ?? 0);
   }
 
-  int _lineEndOffset(TextPainter painter, int lineIndex) =>
-      _lineStartOffset(painter, lineIndex + 1);
 }
