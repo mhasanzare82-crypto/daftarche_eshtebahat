@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Retains the selected theme's original scaffold color behind the shared image.
 class AppBackgroundTheme extends ThemeExtension<AppBackgroundTheme> {
@@ -46,7 +46,7 @@ class AppBackgroundLayer extends StatelessWidget {
                     child: Image.file(
                       File(imagePath),
                       fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
                     ),
                   ),
                 ),
