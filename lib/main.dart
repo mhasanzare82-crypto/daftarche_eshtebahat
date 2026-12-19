@@ -160,6 +160,7 @@ class NotebookApp extends StatelessWidget {
     // Legacy Flutter-based dependencies still need this migration bridge.
     // ignore: deprecated_member_use
     builder: (context, child) => AppBackgroundLayer(
+      // ignore: deprecated_member_use
       child: MaterialUiCompatibilityBridge(child: child!),
     ),
     home: const NotesPage(),
