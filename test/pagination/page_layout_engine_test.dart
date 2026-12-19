@@ -29,6 +29,25 @@ void main() {
     expect(result.pages.last.fragments.single.isAtomic, isTrue);
   });
 
+
+  test('paginates complete render-measured lines without splitting', () {
+    final result = engine.paginateCaretLines(
+      lines: const [
+        MeasuredCaretLine(start: 0, end: 12, height: 20),
+        MeasuredCaretLine(start: 12, end: 24, height: 20),
+        MeasuredCaretLine(start: 24, end: 25, height: 70, isAtomic: true),
+        MeasuredCaretLine(start: 25, end: 36, height: 20),
+      ],
+      pageHeight: 45,
+    );
+
+    expect(result.pageCount, 3);
+    expect(result.pages[0].fragments.map((line) => line.start), [0, 12]);
+    expect(result.pages[1].fragments.single.start, 24);
+    expect(result.pages[1].fragments.single.isAtomic, isTrue);
+    expect(result.pages[2].fragments.single.start, 25);
+  });
+
   test('returns one empty page for an empty note', () {
     final result = engine.paginate(
       blocks: const [],
