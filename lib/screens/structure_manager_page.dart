@@ -13,6 +13,8 @@ class StructureManagerPage extends StatefulWidget {
   final Future<void> Function(NoteFolder folder) onRenameFolder;
   final Future<void> Function(NoteFolder folder) onDeleteFolder;
   final void Function(NoteFolder folder) onOpenFolder;
+  final VoidCallback onOpenAll;
+  final VoidCallback onOpenNoTopic;
   final Future<void> Function(List<Note> notes, String? folderId) onMoveTopics;
   final Future<void> Function(List<Note> notes) onDeleteTopics;
 
@@ -27,6 +29,8 @@ class StructureManagerPage extends StatefulWidget {
     required this.onRenameFolder,
     required this.onDeleteFolder,
     required this.onOpenFolder,
+    required this.onOpenAll,
+    required this.onOpenNoTopic,
     required this.onMoveTopics,
     required this.onDeleteTopics,
   });
@@ -192,7 +196,11 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
 
   @override
   Widget build(BuildContext context) {
-    final unfiled = widget.notes.where((note) => note.folderId == null).toList()
+    final allNotes = List<Note>.of(widget.notes)
+      ..sort((a, b) => b.updated.compareTo(a.updated));
+    final noTopic = widget.notes
+        .where((note) => note.folderId == null || note.title.trim().isEmpty)
+        .toList()
       ..sort((a, b) => b.updated.compareTo(a.updated));
     final folders = List<NoteFolder>.of(widget.folders)
       ..sort((a, b) => a.name.compareTo(b.name));
@@ -219,11 +227,18 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 100),
           children: [
             _folderSection(
-              group: '__unfiled__',
-              title: 'بدون پوشه',
-              notes: unfiled,
+              group: '__all__',
+              title: 'همه',
+              notes: allNotes,
               folderId: null,
-              isUnfiled: true,
+              isAll: true,
+            ),
+            _folderSection(
+              group: '__no_topic__',
+              title: 'بدون موضوع',
+              notes: noTopic,
+              folderId: null,
+              isNoTopic: true,
             ),
             const Divider(height: 24),
             Row(
@@ -305,6 +320,8 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
     required List<Note> notes,
     required String? folderId,
     bool isUnfiled = false,
+    bool isAll = false,
+    bool isNoTopic = false,
     NoteFolder? folder,
   }) {
     final expanded = _expanded.contains(group);
@@ -317,20 +334,30 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
         children: [
           ListTile(
             leading: Icon(
-              isUnfiled
-                  ? (expanded ? Icons.inbox : Icons.inbox_outlined)
-                  : (expanded ? Icons.folder_open_outlined : Icons.folder_outlined),
+              isAll
+                  ? Icons.all_inclusive
+                  : isNoTopic
+                      ? Icons.topic_outlined
+                      : isUnfiled
+                          ? (expanded ? Icons.inbox : Icons.inbox_outlined)
+                          : (expanded ? Icons.folder_open_outlined : Icons.folder_outlined),
             ),
             title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
             subtitle: Text('${notes.length} موضوع'),
-            onTap: () => _toggleFolder(group),
-            trailing: isUnfiled
-                ? IconButton(
-                    tooltip: 'ایجاد موضوع بدون پوشه',
-                    onPressed: () => _run(() => widget.onCreateTopic(null)),
-                    icon: const Icon(Icons.add_circle_outline),
-                  )
-                : _folderMenu(folder!),
+            onTap: isAll
+                ? widget.onOpenAll
+                : isNoTopic
+                    ? widget.onOpenNoTopic
+                    : () => _toggleFolder(group),
+            trailing: (isAll || isNoTopic)
+                ? null
+                : isUnfiled
+                    ? IconButton(
+                        tooltip: 'ایجاد موضوع بدون پوشه',
+                        onPressed: () => _run(() => widget.onCreateTopic(null)),
+                        icon: const Icon(Icons.add_circle_outline),
+                      )
+                    : _folderMenu(folder!),
           ),
           if (expanded) ...[
             const Divider(height: 1, indent: 16),
@@ -354,15 +381,19 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
                 child: Align(
                   alignment: Alignment.centerRight,
                   child: Text(
-                    isUnfiled
-                        ? 'موضوع بدون پوشه‌ای وجود ندارد.'
-                        : 'این پوشه هنوز موضوعی ندارد.',
+                    isAll
+                        ? 'هنوز موضوعی ثبت نشده است.'
+                        : isNoTopic
+                            ? 'موضوعی بدون عنوان یا پوشه وجود ندارد.'
+                            : isUnfiled
+                                ? 'موضوع بدون پوشه‌ای وجود ندارد.'
+                                : 'این پوشه هنوز موضوعی ندارد.',
                     style: const TextStyle(color: Colors.grey),
                   ),
                 ),
               ),
             ...notes.map((note) => _topicTile(group, note, notes)),
-            if (!isUnfiled)
+            if (!isUnfiled && !isAll && !isNoTopic)
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton.icon(
@@ -434,7 +465,7 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
               if (value == 'delete') _run(() => widget.onDeleteTopic(note));
             },
             itemBuilder: (context) => [
-              if (selecting) ...[
+              if (_selectionGroup == group && _selectedIds.isNotEmpty) ...[
                 _menuItem('delete_selected', 'حذف موضوعات انتخاب‌شده'),
                 _menuItem('move_selected', 'انتقال موضوعات انتخاب‌شده'),
               ],
