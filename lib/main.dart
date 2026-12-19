@@ -129,7 +129,8 @@ List<String> _smartQuoteSegments(String body) {
 
   final content = stream.toString();
   final separatorPattern = RegExp(
-    r'(?m)^[ \t]*-{5,}[ \t]*\r?$|__SMART_QUOTE_HR_SEPARATOR__',
+    r'^[ \t]*-{5,}[ \t]*\r?$|__SMART_QUOTE_HR_SEPARATOR__',
+    multiLine: true,
   );
   final separators = separatorPattern.allMatches(content).toList();
   if (separators.isEmpty) {
