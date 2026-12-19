@@ -242,7 +242,9 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
                       scrollController: _scrollController,
                       config: quill.QuillEditorConfig(
                         editorKey: _editorKey,
-                        scrollPhysics: const ClampingScrollPhysics(),
+                        // User gestures must not move the continuous document freely.
+                        // Page changes are driven by the explicit page controls.
+                        scrollPhysics: const NeverScrollableScrollPhysics(),
                         padding: EdgeInsets.all(widget.pageMargin),
                         placeholder: 'تایپ را آغاز کنید ...',
                         embedBuilders: widget.embedBuilders,
