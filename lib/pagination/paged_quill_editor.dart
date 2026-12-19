@@ -90,7 +90,7 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
         lines.add(MeasuredCaretLine(
           start: lineStart,
           end: safeEnd,
-          height: math.max(lineRect.height, 1.0).toDouble(),
+          height: math.max(rect.top - lineRect.top, lineRect.height).toDouble(),
           isAtomic: containsEmbed,
         ));
         lineStart = offset;
