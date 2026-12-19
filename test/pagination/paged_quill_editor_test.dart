@@ -11,7 +11,7 @@ void main() {
       ..insert(
         0,
         List.generate(90, (index) => 'این یک خط آزمایشی شماره $index است.')
-            .join('\\n'),
+            .join('\n'),
       );
     final controller = quill.QuillController(
       document: document,
