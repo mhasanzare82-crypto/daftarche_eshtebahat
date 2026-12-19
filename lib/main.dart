@@ -1073,7 +1073,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       notes.removeWhere((note) => ids.contains(note.id));
       _selectedNoteIds.clear();
       if (featuredNote != null && ids.contains(featuredNote!.id)) {
-        featuredNote = _randomNote(notes);
+        _assignRandomFeaturedQuote(notes, excludeTitle: featuredNote?.title.trim());
       }
     });
     await persist();
