@@ -77,6 +77,55 @@ String _notePlainText(String body) {
       .trim();
 }
 
+int _noteWordCount(String body) {
+  final plainText = _notePlainText(body).trim();
+  if (plainText.isEmpty) return 0;
+  return plainText.split(RegExp(r'[\s\u200c]+')).where((word) => word.isNotEmpty).length;
+}
+
+int _noteImageCount(Note note) {
+  final embeddedImages = _decodeNoteBlocks(note.body)
+      .where((block) => block['type'] == 'image')
+      .length;
+  return note.images.length + embeddedImages;
+}
+
+String _formatNoteCardDate(DateTime value) {
+  final now = DateTime.now();
+  final edited = value.toLocal();
+  final elapsed = now.difference(edited);
+
+  if (elapsed.isNegative || elapsed.inSeconds < 60) return 'همین الان';
+  if (elapsed.inMinutes < 60) return '${_toPersianDigits(elapsed.inMinutes)} دقیقه قبل';
+  if (elapsed.inHours < 24) return '${_toPersianDigits(elapsed.inHours)} ساعت قبل';
+  if (elapsed.inDays < 30) return '${_toPersianDigits(elapsed.inDays)} روز قبل';
+
+  var months = (now.year - edited.year) * 12 + now.month - edited.month;
+  DateTime monthAnchor(int count) {
+    final targetMonth = edited.month + count;
+    final year = edited.year + (targetMonth - 1) ~/ 12;
+    final month = (targetMonth - 1) % 12 + 1;
+    final lastDay = DateTime(year, month + 1, 0).day;
+    return DateTime(year, month, edited.day > lastDay ? lastDay : edited.day,
+        edited.hour, edited.minute, edited.second);
+  }
+
+  if (monthAnchor(months).isAfter(now)) months--;
+  final remainingDays = now.difference(monthAnchor(months)).inDays;
+  if (remainingDays > 0) {
+    return '${_toPersianDigits(months)} ماه و ${_toPersianDigits(remainingDays)} روز قبل';
+  }
+  return '${_toPersianDigits(months)} ماه قبل';
+}
+
+String _toPersianDigits(int number) {
+  const digits = '۰۱۲۳۴۵۶۷۸۹';
+  return number.toString().replaceAllMapped(
+    RegExp(r'[0-9]'),
+    (match) => digits[int.parse(match.group(0)!)],
+  );
+}
+
 final ValueNotifier<String> appInterfaceFontFamily = ValueNotifier<String>('Estedad');
 final ValueNotifier<String> appThemeName = ValueNotifier<String>('دودی');
 
@@ -1919,6 +1968,48 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                                 fontFamily: appInterfaceFontFamily.value,
                               ),
                             ),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Wrap(
+                              spacing: 12,
+                              runSpacing: 4,
+                              children: [
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.edit_calendar_outlined, size: 12, color: Color(n.themeTextColor).withValues(alpha: 0.72)),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      'ویرایش: ${_formatNoteCardDate(n.updated)}',
+                                      style: TextStyle(fontSize: 10, color: Color(n.themeTextColor).withValues(alpha: 0.78), fontFamily: appInterfaceFontFamily.value),
+                                    ),
+                                  ],
+                                ),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.text_fields_rounded, size: 12, color: Color(n.themeTextColor).withValues(alpha: 0.72)),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      'کلمه: ${_toPersianDigits(_noteWordCount(n.body))}',
+                                      style: TextStyle(fontSize: 10, color: Color(n.themeTextColor).withValues(alpha: 0.78), fontFamily: appInterfaceFontFamily.value),
+                                    ),
+                                  ],
+                                ),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.image_outlined, size: 12, color: Color(n.themeTextColor).withValues(alpha: 0.72)),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      'عکس: ${_toPersianDigits(_noteImageCount(n))}',
+                                      style: TextStyle(fontSize: 10, color: Color(n.themeTextColor).withValues(alpha: 0.78), fontFamily: appInterfaceFontFamily.value),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
                           if (fullCardPreview && query.isEmpty) ...[
                             if (n.images.isNotEmpty)
                               Padding(
