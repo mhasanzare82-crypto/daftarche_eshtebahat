@@ -76,6 +76,19 @@ String _notePlainText(String body) {
       .trim();
 }
 
+int _noteWordCount(String body) {
+  final plainText = _notePlainText(body).trim();
+  if (plainText.isEmpty) return 0;
+  return plainText.split(RegExp(r'\\s+')).where((word) => word.isNotEmpty).length;
+}
+
+String _formatNoteCardDate(DateTime value) {
+  final date = value.toLocal();
+  final day = date.day.toString().padLeft(2, '0');
+  final month = date.month.toString().padLeft(2, '0');
+  return '\${day}/\${month}/\${date.year}';
+}
+
 final ValueNotifier<String> appInterfaceFontFamily = ValueNotifier<String>('Estedad');
 final ValueNotifier<String> appThemeName = ValueNotifier<String>('دودی');
 
@@ -1905,6 +1918,37 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                                 fontFamily: appInterfaceFontFamily.value,
                               ),
                             ),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Wrap(
+                              spacing: 12,
+                              runSpacing: 4,
+                              children: [
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.edit_calendar_outlined, size: 12, color: Color(n.themeTextColor).withValues(alpha: 0.72)),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      'ویرایش: \${_formatNoteCardDate(n.updated)}',
+                                      style: TextStyle(fontSize: 10, color: Color(n.themeTextColor).withValues(alpha: 0.78), fontFamily: appInterfaceFontFamily.value),
+                                    ),
+                                  ],
+                                ),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.text_fields_rounded, size: 12, color: Color(n.themeTextColor).withValues(alpha: 0.72)),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      '\${_noteWordCount(n.body)} کلمه',
+                                      style: TextStyle(fontSize: 10, color: Color(n.themeTextColor).withValues(alpha: 0.78), fontFamily: appInterfaceFontFamily.value),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
                           if (fullCardPreview && query.isEmpty) ...[
                             if (n.images.isNotEmpty)
                               Padding(
