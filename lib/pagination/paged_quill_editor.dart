@@ -87,30 +87,46 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
       final blockHeight = child.size.height;
       if (blockHeight <= 0) continue;
 
-      if (child is RenderParagraph) {
-        final lineMetrics = child.computeLineMetrics();
-        var previousEnd = 0;
-        for (var lineIndex = 0; lineIndex < lineMetrics.length; lineIndex++) {
-          final metrics = lineMetrics[lineIndex];
-          final probe = child.getPositionForOffset(Offset(
-            child.size.width / 2,
-            metrics.baseline - metrics.height / 2,
-          ));
-          final range = child.getLineBoundary(probe);
-          final localStart = range.start.clamp(previousEnd, node.length);
-          final localEnd = range.end.clamp(localStart, node.length);
+      // Quill's text blocks are RenderEditableBox instances rather than
+      // RenderParagraph. Sample the laid-out render object vertically and use
+      // its line-boundary API to discover each distinct visual line. This
+      // measures the actual editor layout (including RTL and mixed scripts)
+      // without depending on RenderParagraph-only APIs.
+      final discoveredLines = <int, ({int end, double top})>{};
+      for (var y = 0.0; y < blockHeight; y += 1.0) {
+        final probe = child.getPositionForOffset(
+          Offset(child.size.width / 2, y),
+        );
+        final range = child.getLineBoundary(probe);
+        final localStart = range.start.clamp(0, node.length).toInt();
+        final localEnd = range.end.clamp(localStart, node.length).toInt();
+        if (localEnd <= localStart) continue;
+        discoveredLines.putIfAbsent(
+          localStart,
+          () => (end: localEnd, top: y),
+        );
+      }
+
+      if (discoveredLines.isNotEmpty) {
+        final entries = discoveredLines.entries.toList()
+          ..sort((a, b) => a.value.top.compareTo(b.value.top));
+        for (var index = 0; index < entries.length; index++) {
+          final entry = entries[index];
+          final localStart = entry.key;
+          final localEnd = entry.value.end;
+          final lineBottom = index + 1 < entries.length
+              ? entries[index + 1].value.top
+              : blockHeight;
+          final lineHeight = math.max(1.0, lineBottom - entry.value.top);
           final globalStart = documentStart + localStart;
           final globalEnd = documentStart + localEnd;
-          final lineTop = blockTop + metrics.baseline - metrics.ascent;
-
           if (globalEnd <= globalStart) continue;
           measuredLines.add(MeasuredCaretLine(
             start: globalStart,
             end: globalEnd,
-            height: metrics.height,
+            height: lineHeight,
           ));
-          topByStart[globalStart] = lineTop;
-          previousEnd = localEnd;
+          topByStart[globalStart] = blockTop + entry.value.top;
         }
       } else {
         // Images, embeds and non-text render objects remain indivisible.
