@@ -159,6 +159,14 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
             : topByStart[page.fragments.first.start] ?? 0.0)
         .toList();
 
+    // The first viewport is always the beginning of the Quill document.
+    // RenderEditableBox can report a non-zero first line boundary for a
+    // partially visible RTL paragraph during initial layout; do not let that
+    // transient caret hit-test result redefine page one.
+    if (starts.isNotEmpty) {
+      starts[0] = 0;
+      offsets[0] = 0;
+    }
     final normalizedStarts = starts.isEmpty ? <int>[0] : starts;
     final normalizedOffsets = offsets.isEmpty ? <double>[0] : offsets;
 
