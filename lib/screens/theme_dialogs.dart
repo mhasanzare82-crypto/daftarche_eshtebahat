@@ -69,7 +69,7 @@ class _ThemeManagerPageState extends State<ThemeManagerPage> {
     appThemeName = widget.initialAppThemeName;
     showSmartQuoteCard = widget.initialShowSmartQuoteCard;
     backgroundImagePath = widget.initialBackgroundImagePath;
-    backgroundImageOpacity = widget.initialBackgroundImageOpacity.clamp(0.0, 100.0);
+    backgroundImageOpacity = widget.initialBackgroundImageOpacity.clamp(0.0, 100.0).toDouble();
   }
 
   Color get selectedColor => HSVColor.fromAHSV(1, hue, saturation, brightness).toColor();
