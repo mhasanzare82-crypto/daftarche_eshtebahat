@@ -79,14 +79,14 @@ String _notePlainText(String body) {
 int _noteWordCount(String body) {
   final plainText = _notePlainText(body).trim();
   if (plainText.isEmpty) return 0;
-  return plainText.split(RegExp(r'\\s+')).where((word) => word.isNotEmpty).length;
+  return plainText.split(RegExp(r'\s+')).where((word) => word.isNotEmpty).length;
 }
 
 String _formatNoteCardDate(DateTime value) {
   final date = value.toLocal();
   final day = date.day.toString().padLeft(2, '0');
   final month = date.month.toString().padLeft(2, '0');
-  return '\${day}/\${month}/\${date.year}';
+  return '${day}/${month}/${date.year}';
 }
 
 final ValueNotifier<String> appInterfaceFontFamily = ValueNotifier<String>('Estedad');
@@ -1930,7 +1930,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                                     Icon(Icons.edit_calendar_outlined, size: 12, color: Color(n.themeTextColor).withValues(alpha: 0.72)),
                                     const SizedBox(width: 4),
                                     Text(
-                                      'ویرایش: \${_formatNoteCardDate(n.updated)}',
+                                      'ویرایش: ${_formatNoteCardDate(n.updated)}',
                                       style: TextStyle(fontSize: 10, color: Color(n.themeTextColor).withValues(alpha: 0.78), fontFamily: appInterfaceFontFamily.value),
                                     ),
                                   ],
@@ -1941,7 +1941,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                                     Icon(Icons.text_fields_rounded, size: 12, color: Color(n.themeTextColor).withValues(alpha: 0.72)),
                                     const SizedBox(width: 4),
                                     Text(
-                                      '\${_noteWordCount(n.body)} کلمه',
+                                      '${_noteWordCount(n.body)} کلمه',
                                       style: TextStyle(fontSize: 10, color: Color(n.themeTextColor).withValues(alpha: 0.78), fontFamily: appInterfaceFontFamily.value),
                                     ),
                                   ],
