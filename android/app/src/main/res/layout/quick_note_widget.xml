@@ -15,7 +15,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center"
-        android:text="✎  یادداشت اشتباهات"
+        android:text="✎  یادداشت ترید"
         android:textColor="#F5F6F8"
         android:textSize="8sp"
         android:textStyle="bold" />
@@ -25,7 +25,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
         android:gravity="center"
-        android:text="برای ثبت و ذخیره اشتباه جدید لمس کن"
+        android:text="برای ثبت و ذخیره ترید جدید لمس کن"
         android:textColor="#C4CCD6"
         android:textSize="7sp" />
 
