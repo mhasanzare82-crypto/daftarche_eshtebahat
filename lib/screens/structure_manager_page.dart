@@ -171,7 +171,7 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
     required IconData icon,
     required String title,
     required int count,
-    required VoidCallback onAdd,
+    required Future<void> Function() onAdd,
   }) => Row(
     children: [
       Icon(icon, size: 21),
