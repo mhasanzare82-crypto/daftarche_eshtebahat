@@ -32,7 +32,9 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
   List<double> _pageScrollOffsets = const [0];
   int _currentPage = 0;
   double _viewportHeight = 0;
-  double _horizontalDragDistance = 0;
+  int? _activePointer;
+  Offset? _pointerDownPosition;
+  Offset? _latestPointerPosition;
   bool _measureQueued = false;
   bool _caretVisibilityQueued = false;
 
@@ -226,23 +228,45 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
     );
   }
 
-  void _handleHorizontalDragStart(DragStartDetails details) {
-    _horizontalDragDistance = 0;
+  // Observe raw pointer events so Quill's text-selection/scroll recognizers
+  // cannot win the gesture arena before page navigation sees the swipe.
+  void _handlePointerDown(PointerDownEvent event) {
+    if (_activePointer != null) return;
+    _activePointer = event.pointer;
+    _pointerDownPosition = event.position;
+    _latestPointerPosition = event.position;
   }
 
-  void _handleHorizontalDragUpdate(DragUpdateDetails details) {
-    _horizontalDragDistance += details.primaryDelta ?? 0;
+  void _handlePointerMove(PointerMoveEvent event) {
+    if (event.pointer != _activePointer) return;
+    _latestPointerPosition = event.position;
   }
 
-  void _handleHorizontalDragEnd(DragEndDetails details) {
-    const pageTurnDistance = 56.0;
-    if (_horizontalDragDistance.abs() < pageTurnDistance) return;
+  void _finishPointer(int pointer) {
+    if (pointer != _activePointer) return;
+    final start = _pointerDownPosition;
+    final end = _latestPointerPosition;
+    _activePointer = null;
+    _pointerDownPosition = null;
+    _latestPointerPosition = null;
+    if (start == null || end == null) return;
 
-    // In the RTL notebook, dragging left advances to the next page;
-    // dragging right returns to the previous page.
-    _changePage(_horizontalDragDistance < 0 ? 1 : -1);
-    _horizontalDragDistance = 0;
+    final dx = end.dx - start.dx;
+    final dy = end.dy - start.dy;
+    const pageTurnDistance = 64.0;
+    // Require a deliberate horizontal gesture; vertical movement remains
+    // available for normal editor interactions and must not turn pages.
+    if (dx.abs() < pageTurnDistance || dx.abs() < dy.abs() * 1.25) return;
+
+    // In the RTL notebook, dragging left advances; dragging right returns.
+    _changePage(dx < 0 ? 1 : -1);
   }
+
+  void _handlePointerUp(PointerUpEvent event) =>
+      _finishPointer(event.pointer);
+
+  void _handlePointerCancel(PointerCancelEvent event) =>
+      _finishPointer(event.pointer);
 
   void _changePage(int delta) {
     final next =
@@ -312,11 +336,12 @@ class _PagedQuillEditorState extends State<PagedQuillEditor> {
               child: Column(
                 children: [
                   Expanded(
-                    child: GestureDetector(
+                    child: Listener(
                       behavior: HitTestBehavior.translucent,
-                      onHorizontalDragStart: _handleHorizontalDragStart,
-                      onHorizontalDragUpdate: _handleHorizontalDragUpdate,
-                      onHorizontalDragEnd: _handleHorizontalDragEnd,
+                      onPointerDown: _handlePointerDown,
+                      onPointerMove: _handlePointerMove,
+                      onPointerUp: _handlePointerUp,
+                      onPointerCancel: _handlePointerCancel,
                       child: quill.QuillEditor.basic(
                         controller: widget.controller,
                         scrollController: _scrollController,
