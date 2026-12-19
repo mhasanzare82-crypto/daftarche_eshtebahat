@@ -465,7 +465,7 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
               if (value == 'delete') _run(() => widget.onDeleteTopic(note));
             },
             itemBuilder: (context) => [
-              if (selecting) ...[
+              if (_selectionGroup == group && _selectedIds.isNotEmpty) ...[
                 _menuItem('delete_selected', 'حذف موضوعات انتخاب‌شده'),
                 _menuItem('move_selected', 'انتقال موضوعات انتخاب‌شده'),
               ],
