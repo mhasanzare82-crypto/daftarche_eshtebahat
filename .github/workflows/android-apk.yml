@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feature/global-background-image-opacity
+      - feature/tree-structure-manager
   workflow_dispatch:
 
 permissions:
