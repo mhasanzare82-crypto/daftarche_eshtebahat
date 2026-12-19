@@ -1835,7 +1835,6 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
               leading: const Icon(Icons.account_tree_outlined),
               title: const Text('مدیریت موضوعات', style: TextStyle(fontWeight: FontWeight.w700)),
               subtitle: Text(loading ? 'در حال بارگذاری اطلاعات...' : '${folders.length} پوشه · ${notes.length} موضوع'),
-              trailing: const Icon(Icons.chevron_left),
               onTap: loading ? null : _openStructureManager,
             ),
           ),
