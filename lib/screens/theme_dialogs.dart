@@ -235,7 +235,7 @@ class _ThemeManagerPageState extends State<ThemeManagerPage> {
                   height: 150,
                   width: double.infinity,
                   fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => Container(
+                  errorBuilder: (_, _, _) => Container(
                     height: 100,
                     alignment: Alignment.center,
                     color: Theme.of(context).colorScheme.surfaceContainerHighest,
