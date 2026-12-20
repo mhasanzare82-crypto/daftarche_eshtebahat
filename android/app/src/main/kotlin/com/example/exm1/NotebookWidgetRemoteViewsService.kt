@@ -123,12 +123,36 @@ private class QuoteRemoteViewsFactory(
                 if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
                     null
                 } else {
+                    // Decode enough source detail first, then cap the final bitmap by
+                    // pixel count to keep RemoteViews payloads bounded without
+                    // forcing every image down to the old 480x360 ceiling.
                     var sampleSize = 1
-                    while (bounds.outWidth / sampleSize > 480 || bounds.outHeight / sampleSize > 360) {
+                    while (bounds.outWidth / sampleSize > 1440 ||
+                        bounds.outHeight / sampleSize > 1440
+                    ) {
                         sampleSize *= 2
                     }
                     val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-                    BitmapFactory.decodeFile(file.absolutePath, options)
+                    val decoded = BitmapFactory.decodeFile(file.absolutePath, options)
+                        ?: return null
+
+                    val maxPixels = 360_000L
+                    val decodedPixels = decoded.width.toLong() * decoded.height.toLong()
+                    if (decodedPixels <= maxPixels) {
+                        decoded
+                    } else {
+                        val scale = kotlin.math.sqrt(maxPixels.toDouble() / decodedPixels.toDouble())
+                        val targetWidth = (decoded.width * scale).toInt().coerceAtLeast(1)
+                        val targetHeight = (decoded.height * scale).toInt().coerceAtLeast(1)
+                        val scaled = android.graphics.Bitmap.createScaledBitmap(
+                            decoded,
+                            targetWidth,
+                            targetHeight,
+                            true
+                        )
+                        if (scaled !== decoded) decoded.recycle()
+                        scaled
+                    }
                 }
             }
         } catch (_: Exception) {
