@@ -64,7 +64,7 @@ class WidgetTopicPickerActivity : Activity() {
             setTextColor(Color.DKGRAY)
             gravity = Gravity.CENTER
         }
-        searchRow.addView(searchIcon, Linear(42))
+        searchRow.addView(searchIcon, LinearLayout.LayoutParams(dp(42), LinearLayout.LayoutParams.MATCH_PARENT))
         searchField = EditText(this).apply {
             hint = "جست‌وجوی موضوع"
             textSize = 14f
