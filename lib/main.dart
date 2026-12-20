@@ -3950,48 +3950,50 @@ class FullWidthNoteImageEmbedBuilder extends quill.EmbedBuilder {
   String get key => 'image';
 
   @override
-  bool get expanded => false;
+  bool get expanded => true;
 
   @override
   Widget build(BuildContext context, quill.EmbedContext embedContext) {
     final imagePath = embedContext.node.value.data;
     final imageFile = imagePath is String ? File(imagePath) : null;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    // The embed is expanded to the editor's full line width. Keep the
+    // image's decoded source at up to 1080 px while fitting the viewport.
+    final displayWidth = screenWidth - 28.0;
 
-    // 1080 is the target source/decode width, not a logical screen width.
-    // The rendered widget must obey the actual editor constraints.
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final displayWidth = constraints.maxWidth.isFinite
-            ? constraints.maxWidth
-            : MediaQuery.sizeOf(context).width;
-        if (imageFile == null || !imageFile.existsSync()) {
-          return SizedBox(
+    if (imageFile == null || !imageFile.existsSync()) {
+      return SizedBox(
+        width: displayWidth,
+        child: const Center(
+          child: Icon(Icons.broken_image_outlined, semanticLabel: 'تصویر پیدا نشد'),
+        ),
+      );
+    }
+
+    return InteractiveViewer(
+      constrained: false,
+      alignment: Alignment.center,
+      minScale: 1,
+      maxScale: 5,
+      boundaryMargin: const EdgeInsets.all(80),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onImageTap == null
+            ? null
+            : () => onImageTap!(context, embedContext),
+        child: Image.file(
+          imageFile,
+          width: displayWidth,
+          cacheWidth: 1080,
+          fit: BoxFit.contain,
+          errorBuilder: (context, error, stackTrace) => SizedBox(
             width: displayWidth,
             child: const Center(
-              child: Icon(Icons.broken_image_outlined, semanticLabel: 'تصویر پیدا نشد'),
-            ),
-          );
-        }
-
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onImageTap == null
-              ? null
-              : () => onImageTap!(context, embedContext),
-          child: Image.file(
-            imageFile,
-            width: displayWidth,
-            cacheWidth: 1080,
-            fit: BoxFit.contain,
-            errorBuilder: (context, error, stackTrace) => SizedBox(
-              width: displayWidth,
-              child: const Center(
-                child: Icon(Icons.broken_image_outlined, semanticLabel: 'بارگذاری تصویر ناموفق بود'),
-              ),
+              child: Icon(Icons.broken_image_outlined, semanticLabel: 'بارگذاری تصویر ناموفق بود'),
             ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }
