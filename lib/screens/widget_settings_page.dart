@@ -81,7 +81,7 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                 child: Text(
-                  'یک یا چند نوشته و پوشه را انتخاب کن. ویجت هر بار فقط از میان نوشته‌های انتخاب‌شده، یک مورد تصادفی نمایش می‌دهد.',
+                  'منابعی را که ویجت در حالت رندوم از میان آن‌ها محتوا انتخاب می‌کند، در بخش زیر مشخص کن.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
@@ -89,7 +89,36 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage> {
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
                   children: [
-                    _sectionHeader(context, 'پوشه‌ها', Icons.folder_outlined, selectedFolderIds.length),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                              child: Row(
+                                children: [
+                                  Icon(Icons.shuffle, color: Theme.of(context).colorScheme.primary),
+                                  const SizedBox(width: 8),
+                                  const Expanded(
+                                    child: Text(
+                                      'تنظیمات حالت رندوم',
+                                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Padding(
+                              padding: EdgeInsets.fromLTRB(12, 0, 12, 8),
+                              child: Text(
+                                'پوشه‌ها و نوشته‌هایی را انتخاب کن که دکمه رندوم از میان محتوای آن‌ها انتخاب کند.',
+                                style: TextStyle(fontSize: 12, color: Colors.grey),
+                              ),
+                            ),
+                                                _sectionHeader(context, 'پوشه‌ها', Icons.folder_outlined, selectedFolderIds.length),
                     if (sortedFolders.isEmpty)
                       const ListTile(dense: true, title: Text('هنوز پوشه‌ای ساخته نشده است.'))
                     else
@@ -146,6 +175,10 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage> {
                           }),
                         );
                       }),
+                          ],
+                        ),
+                      ),
+                    ),
                     const SizedBox(height: 12),
                     Text(
                       'تعداد منابع انتخاب‌شده: ${selectedFolderIds.length + selectedNoteIds.length}',
