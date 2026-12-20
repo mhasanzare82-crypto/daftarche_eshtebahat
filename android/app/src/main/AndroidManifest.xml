@@ -50,6 +50,10 @@
                 android:resource="@xml/quick_note_widget_info" />
         </receiver>
 
+        <service
+            android:name=".NotebookWidgetRemoteViewsService"
+            android:permission="android.permission.BIND_REMOTEVIEWS"
+            android:exported="false" />
         <receiver
             android:name=".NotebookWidgetProvider"
             android:exported="true">
