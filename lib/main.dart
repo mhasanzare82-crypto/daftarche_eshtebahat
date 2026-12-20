@@ -2940,20 +2940,30 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   }
 
   Future<void> _editEmbeddedImage(
+    BuildContext imageContext,
     quill.EmbedContext embedContext,
   ) async {
     final imagePath = embedContext.node.value.data;
-    if (imagePath is! String || imagePath.isEmpty || !await File(imagePath).exists()) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+    if (imagePath is! String || imagePath.isEmpty) {
+      if (mounted && imageContext.mounted) {
+        ScaffoldMessenger.of(imageContext).showSnackBar(
           const SnackBar(content: Text('فایل تصویر برای ویرایش پیدا نشد.')),
         );
       }
       return;
     }
 
+    final imageExists = await File(imagePath).exists();
+    if (!mounted || !imageContext.mounted) return;
+    if (!imageExists) {
+      ScaffoldMessenger.of(imageContext).showSnackBar(
+        const SnackBar(content: Text('فایل تصویر برای ویرایش پیدا نشد.')),
+      );
+      return;
+    }
+
     final editedPath = await Navigator.push<String>(
-      context,
+      imageContext,
       MaterialPageRoute(builder: (_) => DrawingPage(imagePath: imagePath)),
     );
     if (!mounted || editedPath == null || editedPath == imagePath) return;
@@ -3921,7 +3931,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
 
 
 List<quill.EmbedBuilder> _noteEditorEmbedBuilders({
-  Future<void> Function(quill.EmbedContext)? onImageTap,
+  Future<void> Function(BuildContext, quill.EmbedContext)? onImageTap,
 }) {
   final imageConfig = QuillEditorImageEmbedConfig(
     imageProviderBuilder: (context, imageUrl) {
