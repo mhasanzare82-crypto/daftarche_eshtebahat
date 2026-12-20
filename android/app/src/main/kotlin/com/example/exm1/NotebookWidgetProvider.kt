@@ -83,7 +83,12 @@ class NotebookWidgetProvider : AppWidgetProvider() {
 
             val views = RemoteViews(context.packageName, R.layout.notebook_widget)
             views.setTextViewText(R.id.widget_quote_title, title)
-            views.setTextViewText(R.id.widget_quote_text, text)
+            val adapterIntent = Intent(context, NotebookWidgetRemoteViewsService::class.java).apply {
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                data = android.net.Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
+            }
+            views.setRemoteAdapter(R.id.widget_quote_list, adapterIntent)
+            views.setEmptyView(R.id.widget_quote_list, R.id.widget_quote_empty)
             views.setOnClickPendingIntent(
                 R.id.widget_topic_button,
                 PendingIntent.getActivity(
@@ -102,17 +107,8 @@ class NotebookWidgetProvider : AppWidgetProvider() {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
             )
-            val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
-                ?: Intent(context, MainActivity::class.java)
-            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            views.setOnClickPendingIntent(
-                R.id.widget_quote_content,
-                PendingIntent.getActivity(
-                    context, 71002, launchIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-            )
             manager.updateAppWidget(widgetId, views)
+            manager.notifyAppWidgetViewDataChanged(widgetId, R.id.widget_quote_list)
         }
 
         fun chooseRandomQuote(context: Context) {
