@@ -54,10 +54,21 @@ class NotebookWidgetProvider : AppWidgetProvider() {
             val notes = parseArray(prefs.getString(NOTES_KEY, "[]"))
             val pinnedTopicId = prefs.getString(PINNED_TOPIC_ID, null)
             if (pinnedTopicId != null) {
-                if (prefs.getString(SELECTION_ID, null) != pinnedTopicId &&
-                    !showSpecificTopic(context, pinnedTopicId)) {
-                    prefs.edit().remove(PINNED_TOPIC_ID).apply()
-                    chooseRandomQuote(context)
+                val pinnedNote = (0 until notes.length())
+                    .asSequence()
+                    .mapNotNull { notes.optJSONObject(it) }
+                    .firstOrNull { it.optString("id") == pinnedTopicId }
+                val pinnedHasContent = pinnedNote != null &&
+                    extractSegments(pinnedNote.optString("body")).isNotEmpty()
+
+                when {
+                    !pinnedHasContent -> {
+                        prefs.edit().remove(PINNED_TOPIC_ID).apply()
+                        chooseRandomQuote(context)
+                    }
+                    prefs.getString(SELECTION_ID, null) != pinnedTopicId -> {
+                        showSpecificTopic(context, pinnedTopicId, refreshWidgets = false)
+                    }
                 }
             } else {
                 val selectedId = prefs.getString(SELECTION_ID, null)
@@ -109,8 +120,7 @@ class NotebookWidgetProvider : AppWidgetProvider() {
             val allNotes = parseArray(prefs.getString(NOTES_KEY, "[]"))
             val notes = eligibleNotes(prefs, allNotes)
             val grouped = linkedMapOf<String, MutableList<QuoteCandidate>>()
-            for (index in 0 until notes.length()) {
-                val note = notes.optJSONObject(index) ?: continue
+            for (note in notes) {
                 val id = note.optString("id")
                 if (id.isBlank()) continue
                 val title = note.optString("title").trim().ifBlank { "بدون موضوع" }
@@ -133,7 +143,11 @@ class NotebookWidgetProvider : AppWidgetProvider() {
                 .apply()
         }
 
-        fun showSpecificTopic(context: Context, noteId: String): Boolean {
+        fun showSpecificTopic(
+            context: Context,
+            noteId: String,
+            refreshWidgets: Boolean = true
+        ): Boolean {
             val prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
             val allNotes = parseArray(prefs.getString(NOTES_KEY, "[]"))
             val note = (0 until allNotes.length()).mapNotNull { allNotes.optJSONObject(it) }
@@ -147,7 +161,7 @@ class NotebookWidgetProvider : AppWidgetProvider() {
                 .putString(SELECTION_TITLE, title)
                 .putString(SELECTION_TEXT, segments.random())
                 .apply()
-            refreshAll(context)
+            if (refreshWidgets) refreshAll(context)
             return true
         }
 
