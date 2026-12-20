@@ -1,11 +1,11 @@
 {
-    "name": "دفترچه اشتباهات",
-    "short_name": "دفترچه اشتباهات",
+    "name": "دفترچه ترید",
+    "short_name": "دفترچه ترید",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "دفترچه اشتباهات",
+    "description": "دفترچه ترید",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
