@@ -2925,10 +2925,10 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     if (!mounted || selectedPath == null) return;
     final index = controller.selection.extentOffset.clamp(0, controller.document.length - 1);
     // Store the actual editor content width, not the device width. The
-    // paged editor has an additional 10dp inset on each side, while both
-    // editor modes apply the configurable page margin internally. Leaving
-    // height unset preserves the source image's aspect ratio.
-    final pageInset = pageDisplayMode == 'paged' ? 22.0 : 0.0;
+    // paged editor has a 10dp inset on each side, while both editor modes
+    // apply the configurable page margin internally. Leaving height unset
+    // preserves the source image's aspect ratio.
+    final pageInset = widget.pageDisplayMode == 'paged' ? 20.0 : 0.0;
     final imageWidth = (MediaQuery.sizeOf(context).width -
             pageInset -
             (editorPageMargin * 2))
