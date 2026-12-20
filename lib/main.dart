@@ -2652,13 +2652,6 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       'نمونه یک فونت · $family': family,
   };
 
-  double get _availableScreenWidth {
-    final views = WidgetsBinding.instance.platformDispatcher.views;
-    if (views.isEmpty) return 360;
-    final view = views.first;
-    return view.physicalSize.width / view.devicePixelRatio;
-  }
-
   quill.Document _loadDocument(String? body, List<String> legacyImages) {
     if (body != null && body.startsWith(marker)) {
       try {
