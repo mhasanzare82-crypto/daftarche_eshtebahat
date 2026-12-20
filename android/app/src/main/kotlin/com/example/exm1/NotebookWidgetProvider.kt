@@ -6,7 +6,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.view.View
 import android.widget.RemoteViews
 import org.json.JSONArray
 import org.json.JSONObject
@@ -35,18 +34,23 @@ class NotebookWidgetProvider : AppWidgetProvider() {
         private const val SELECTION_ID = "smart_quote_widget_note_id"
         private const val SELECTION_TITLE = "smart_quote_widget_title"
         private const val SELECTION_TEXT = "smart_quote_widget_text"
+        private const val SELECTION_CONTENT = "smart_quote_widget_content"
         private const val PINNED_TOPIC_ID = "smart_quote_widget_pinned_topic_id"
         private const val ACTION_RANDOMIZE = "com.mhasanzare82.daftarcheeshtebahat.SMART_QUOTE_RANDOMIZE"
         private const val QUILL_MARKER = "__quill_note_v1__"
         private const val LEGACY_MARKER = "__rich_note_v1__"
 
-        private data class QuoteCandidate(val noteId: String, val title: String, val text: String)
+        private data class QuoteCandidate(
+            val noteId: String,
+            val title: String,
+            val content: JSONArray,
+            val text: String
+        )
 
         fun refreshAll(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             val component = ComponentName(context, NotebookWidgetProvider::class.java)
-            val ids = manager.getAppWidgetIds(component)
-            ids.forEach { updateOne(context, manager, it) }
+            manager.getAppWidgetIds(component).forEach { updateOne(context, manager, it) }
         }
 
         private fun updateOne(context: Context, manager: AppWidgetManager, widgetId: Int) {
@@ -73,14 +77,11 @@ class NotebookWidgetProvider : AppWidgetProvider() {
             } else {
                 val selectedId = prefs.getString(SELECTION_ID, null)
                 val eligibleIds = eligibleNotes(prefs, notes).map { it.optString("id") }.toSet()
-                val selectedStillEligible = selectedId != null && eligibleIds.contains(selectedId)
-                if (!selectedStillEligible) chooseRandomQuote(context)
+                if (selectedId == null || !eligibleIds.contains(selectedId)) chooseRandomQuote(context)
             }
 
             val current = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
             val title = current.getString(SELECTION_TITLE, null) ?: "باکس هوشمند"
-            val text = current.getString(SELECTION_TEXT, null) ?: "برای انتخاب نوشته، دکمه رندوم را لمس کن."
-
             val views = RemoteViews(context.packageName, R.layout.notebook_widget)
             views.setTextViewText(R.id.widget_quote_title, title)
             val adapterIntent = Intent(context, NotebookWidgetRemoteViewsService::class.java).apply {
@@ -123,11 +124,14 @@ class NotebookWidgetProvider : AppWidgetProvider() {
                 val segments = extractSegments(note.optString("body"))
                 if (segments.isEmpty()) continue
                 val group = grouped.getOrPut(title) { mutableListOf() }
-                segments.forEach { group.add(QuoteCandidate(id, title, it)) }
+                segments.forEach { group.add(QuoteCandidate(id, title, it, plainText(it))) }
             }
             if (grouped.isEmpty()) {
-                prefs.edit().remove(SELECTION_ID).putString(SELECTION_TITLE, "باکس هوشمند")
-                    .putString(SELECTION_TEXT, "هنوز نوشته‌ای برای نمایش وجود ندارد.").apply()
+                prefs.edit().remove(SELECTION_ID)
+                    .putString(SELECTION_TITLE, "باکس هوشمند")
+                    .putString(SELECTION_TEXT, "هنوز نوشته‌ای برای نمایش وجود ندارد.")
+                    .putString(SELECTION_CONTENT, "[]")
+                    .apply()
                 return
             }
             val chosenTitle = grouped.keys.elementAt(Random.nextInt(grouped.size))
@@ -136,6 +140,7 @@ class NotebookWidgetProvider : AppWidgetProvider() {
                 .putString(SELECTION_ID, chosen.noteId)
                 .putString(SELECTION_TITLE, chosen.title)
                 .putString(SELECTION_TEXT, chosen.text)
+                .putString(SELECTION_CONTENT, chosen.content.toString())
                 .apply()
         }
 
@@ -151,33 +156,28 @@ class NotebookWidgetProvider : AppWidgetProvider() {
             val title = note.optString("title").trim().ifBlank { "بدون موضوع" }
             val segments = extractSegments(note.optString("body"))
             if (segments.isEmpty()) return false
+            val chosen = segments.random()
             prefs.edit()
                 .putString(PINNED_TOPIC_ID, noteId)
                 .putString(SELECTION_ID, noteId)
                 .putString(SELECTION_TITLE, title)
-                .putString(SELECTION_TEXT, segments.random())
+                .putString(SELECTION_TEXT, plainText(chosen))
+                .putString(SELECTION_CONTENT, chosen.toString())
                 .apply()
             if (refreshWidgets) refreshAll(context)
             return true
         }
 
         private fun eligibleNotes(prefs: android.content.SharedPreferences, allNotes: JSONArray): List<JSONObject> {
-            // Before the user configures the widget, preserve the previous
-            // all-notes behavior for existing installations.
             if (!prefs.getBoolean(SELECTION_CONFIGURED_KEY, false)) {
                 return (0 until allNotes.length()).mapNotNull { allNotes.optJSONObject(it) }
             }
-
-            val selectedNoteIds = parseArray(
-                prefs.getString(SELECTED_NOTE_IDS_KEY, "[]")
-            ).let { array -> (0 until array.length()).mapNotNull { array.optString(it).takeIf { value -> value.isNotBlank() } }.toSet() }
-            val selectedFolderIds = parseArray(
-                prefs.getString(SELECTED_FOLDER_IDS_KEY, "[]")
-            ).let { array -> (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }.toSet() }
-
+            val selectedNoteIds = parseArray(prefs.getString(SELECTED_NOTE_IDS_KEY, "[]"))
+                .let { array -> (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }.toSet() }
+            val selectedFolderIds = parseArray(prefs.getString(SELECTED_FOLDER_IDS_KEY, "[]"))
+                .let { array -> (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }.toSet() }
             if (selectedNoteIds.isEmpty() && selectedFolderIds.isEmpty()) return emptyList()
 
-            // A linked map deduplicates notes selected directly and through a folder.
             val eligible = linkedMapOf<String, JSONObject>()
             for (index in 0 until allNotes.length()) {
                 val note = allNotes.optJSONObject(index) ?: continue
@@ -191,8 +191,10 @@ class NotebookWidgetProvider : AppWidgetProvider() {
             return eligible.values.toList()
         }
 
-        private fun extractSegments(body: String): List<String> {
-            val content = StringBuilder()
+        // Each segment is a JSON array of ordered text/image items. Dividers
+        // split segments but are not rendered; image embeds remain in sequence.
+        private fun extractSegments(body: String): List<JSONArray> {
+            val tokens = mutableListOf<JSONObject>()
             try {
                 when {
                     body.startsWith(QUILL_MARKER) -> {
@@ -200,10 +202,11 @@ class NotebookWidgetProvider : AppWidgetProvider() {
                         for (i in 0 until operations.length()) {
                             val insert = operations.optJSONObject(i)?.opt("insert")
                             when (insert) {
-                                is String -> content.append(insert)
-                                is JSONObject -> if (insert.optBoolean("horizontalRule")) {
-                                    content.append("\n__SMART_QUOTE_SEPARATOR__\n")
-                                } else content.append('\n')
+                                is String -> appendTextTokens(insert, tokens)
+                                is JSONObject -> when {
+                                    insert.optBoolean("horizontalRule") -> tokens.add(JSONObject().put("type", "separator"))
+                                    insert.has("image") -> tokens.add(JSONObject().put("type", "image").put("path", insert.optString("image")))
+                                }
                             }
                         }
                     }
@@ -212,33 +215,98 @@ class NotebookWidgetProvider : AppWidgetProvider() {
                         for (i in 0 until blocks.length()) {
                             val block = blocks.optJSONObject(i) ?: continue
                             when (block.optString("type")) {
-                                "text" -> content.append(block.optString("text"))
-                                "horizontalRule", "divider", "separator" -> content.append("\n__SMART_QUOTE_SEPARATOR__\n")
-                                else -> content.append('\n')
+                                "text" -> appendTextTokens(block.optString("text"), tokens)
+                                "image" -> tokens.add(JSONObject().put("type", "image").put("path", block.optString("path")))
+                                "horizontalRule", "divider", "separator" -> tokens.add(JSONObject().put("type", "separator"))
                             }
                         }
                     }
-                    else -> content.append(body)
+                    else -> appendTextTokens(body, tokens)
                 }
             } catch (_: Exception) {
-                content.clear().append(body.removePrefix(QUILL_MARKER).removePrefix(LEGACY_MARKER))
+                tokens.clear()
+                appendTextTokens(body.removePrefix(QUILL_MARKER).removePrefix(LEGACY_MARKER), tokens)
             }
 
-            val raw = content.toString()
-            val separator = Regex("(?m)^[ \\t]*-{5,}[ \\t]*\\r?$|__SMART_QUOTE_SEPARATOR__")
-            val matches = separator.findAll(raw).toList()
-            if (matches.isEmpty()) {
-                val firstLine = raw.lineSequence().firstOrNull()?.trim().orEmpty()
-                return if (firstLine.isEmpty()) emptyList() else listOf(firstLine)
+            val result = mutableListOf<JSONArray>()
+            var current = mutableListOf<JSONObject>()
+            var foundSeparator = false
+            fun finishSegment() {
+                val normalized = current.mapNotNull { item ->
+                    when (item.optString("type")) {
+                        "text" -> {
+                            val value = item.optString("text")
+                            value.trim().takeIf { it.isNotEmpty() }?.let { JSONObject().put("type", "text").put("text", it) }
+                        }
+                        "image" -> item.takeIf { item.optString("path").isNotBlank() }
+                        else -> null
+                    }
+                }
+                if (normalized.isNotEmpty()) {
+                    val array = JSONArray()
+                    normalized.forEach { array.put(it) }
+                    result.add(array)
+                }
+                current = mutableListOf()
             }
-            val result = mutableListOf<String>()
-            matches.forEachIndexed { index, match ->
-                val start = match.range.last + 1
-                val end = matches.getOrNull(index + 1)?.range?.first ?: raw.length
-                val segment = raw.substring(start, end).trim()
-                if (segment.isNotEmpty()) result.add(segment)
+
+            for (token in tokens) {
+                if (token.optString("type") == "separator") {
+                    if (foundSeparator) finishSegment() else current.clear()
+                    foundSeparator = true
+                } else {
+                    current.add(token)
+                }
             }
-            return result
+            if (foundSeparator) {
+                finishSegment()
+                return result
+            }
+
+            // Preserve the historical first-line preview when there is no divider.
+            val preview = JSONArray()
+            for (token in tokens) {
+                if (token.optString("type") == "separator") break
+                if (token.optString("type") == "image") {
+                    preview.put(token)
+                    continue
+                }
+                val text = token.optString("text")
+                val firstLine = text.substringBefore('\n').trim()
+                if (firstLine.isNotEmpty()) preview.put(JSONObject().put("type", "text").put("text", firstLine))
+                if (text.contains('\n')) break
+            }
+            return if (preview.length() > 0) listOf(preview) else emptyList()
+        }
+
+        private fun appendTextTokens(text: String, target: MutableList<JSONObject>) {
+            if (text.isEmpty()) return
+            // Quill may split adjacent text into several Delta operations when
+            // formatting changes. Rejoin adjacent text before detecting dividers.
+            val combined = if (target.lastOrNull()?.optString("type") == "text") {
+                target.removeAt(target.lastIndex).optString("text") + text
+            } else {
+                text
+            }
+            val divider = Regex("(?m)^[ \\t]*-{5,}[ \\t]*\\r?$")
+            var cursor = 0
+            for (match in divider.findAll(combined)) {
+                val before = combined.substring(cursor, match.range.first)
+                if (before.isNotEmpty()) target.add(JSONObject().put("type", "text").put("text", before))
+                target.add(JSONObject().put("type", "separator"))
+                cursor = match.range.last + 1
+            }
+            val after = combined.substring(cursor)
+            if (after.isNotEmpty()) target.add(JSONObject().put("type", "text").put("text", after))
+        }
+
+        private fun plainText(content: JSONArray): String {
+            val result = StringBuilder()
+            for (i in 0 until content.length()) {
+                val item = content.optJSONObject(i) ?: continue
+                if (item.optString("type") == "text") result.append(item.optString("text"))
+            }
+            return result.toString().trim()
         }
 
         private fun parseArray(raw: String?): JSONArray =
