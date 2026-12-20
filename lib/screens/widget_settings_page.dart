@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../models/note.dart';
 
 class WidgetSettingsPage extends StatefulWidget {
@@ -116,10 +116,13 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage> {
                       const ListTile(dense: true, title: Text('هنوز نوشته‌ای وجود ندارد.'))
                     else
                       ...sortedNotes.map((note) {
-                        final folderName = widget.folders
+                        final matchingFolderNames = widget.folders
                             .where((folder) => folder.id == note.folderId)
                             .map((folder) => folder.name)
-                            .firstOrNull;
+                            .toList();
+                        final folderName = matchingFolderNames.isEmpty
+                            ? null
+                            : matchingFolderNames.first;
                         return CheckboxListTile(
                           value: selectedNoteIds.contains(note.id),
                           title: Text(
