@@ -3826,17 +3826,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                         config: quill.QuillEditorConfig(
                           padding: EdgeInsets.all(editorPageMargin),
                           placeholder: 'تایپ را آغاز کنید ...',
-                          embedBuilders: [
-                            ...FlutterQuillEmbeds.editorBuilders(
-                              imageEmbedConfig: QuillEditorImageEmbedConfig(
-                                imageProviderBuilder: (context, imageUrl) {
-                                  final local = File(imageUrl);
-                                  return local.existsSync() ? FileImage(local) : null;
-                                },
-                              ),
-                            ),
-                            const HorizontalRuleEmbedBuilder(),
-                          ],
+                          embedBuilders: _noteEditorEmbedBuilders(),
                         ),
                       ),
                     ),
@@ -3846,17 +3836,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                     config: quill.QuillEditorConfig(
                       padding: EdgeInsets.all(editorPageMargin),
                       placeholder: 'تایپ را آغاز کنید ...',
-                      embedBuilders: [
-                        ...FlutterQuillEmbeds.editorBuilders(
-                          imageEmbedConfig: QuillEditorImageEmbedConfig(
-                            imageProviderBuilder: (context, imageUrl) {
-                              final local = File(imageUrl);
-                              return local.existsSync() ? FileImage(local) : null;
-                            },
-                          ),
-                        ),
-                        const HorizontalRuleEmbedBuilder(),
-                      ],
+                      embedBuilders: _noteEditorEmbedBuilders(),
                     ),
                   ),
           ),
@@ -3911,6 +3891,54 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
 }
 
 
+
+List<quill.EmbedBuilder> _noteEditorEmbedBuilders() {
+  final imageConfig = QuillEditorImageEmbedConfig(
+    imageProviderBuilder: (context, imageUrl) {
+      final local = File(imageUrl);
+      return local.existsSync() ? FileImage(local) : null;
+    },
+  );
+
+  return [
+    FullWidthNoteImageEmbedBuilder(config: imageConfig),
+    ...FlutterQuillEmbeds.editorBuilders().where(
+      (builder) => builder.key != 'image',
+    ),
+    const HorizontalRuleEmbedBuilder(),
+  ];
+}
+
+/// Lets note images use the full safe screen width without changing the
+/// horizontal padding applied to ordinary text by QuillEditorConfig.
+class FullWidthNoteImageEmbedBuilder extends quill.EmbedBuilder {
+  const FullWidthNoteImageEmbedBuilder({required this.config});
+
+  final QuillEditorImageEmbedConfig config;
+
+  @override
+  String get key => 'image';
+
+  @override
+  bool get expanded => false;
+
+  @override
+  Widget build(BuildContext context, quill.EmbedContext embedContext) {
+    final mediaQuery = MediaQuery.of(context);
+    final availableWidth =
+        mediaQuery.size.width - mediaQuery.viewPadding.horizontal;
+
+    return OverflowBox(
+      alignment: Alignment.center,
+      minWidth: availableWidth,
+      maxWidth: availableWidth,
+      child: QuillEditorImageEmbedBuilder(config: config).build(
+        context,
+        embedContext,
+      ),
+    );
+  }
+}
 
 class HorizontalRuleEmbedBuilder extends quill.EmbedBuilder {
   const HorizontalRuleEmbedBuilder();
