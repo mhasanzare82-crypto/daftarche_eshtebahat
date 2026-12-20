@@ -2379,7 +2379,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                                       File(path),
                                       width: 112,
                                       height: 112,
-                                      fit: BoxFit.cover,
+                                      fit: BoxFit.contain,
                                       errorBuilder: (context, error, stackTrace) => const SizedBox(
                                         width: 112,
                                         height: 112,
@@ -2924,10 +2924,15 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     );
     if (!mounted || selectedPath == null) return;
     final index = controller.selection.extentOffset.clamp(0, controller.document.length - 1);
-    // flutter_quill_extensions reads image dimensions from its CSS-like
-    // "style" attribute. Use the full logical screen width and leave height
-    // unset so the image keeps its original aspect ratio.
-    final imageWidth = MediaQuery.sizeOf(context).width;
+    // Store the actual editor content width, not the device width. The
+    // paged editor has an additional 10dp inset on each side, while both
+    // editor modes apply the configurable page margin internally. Leaving
+    // height unset preserves the source image's aspect ratio.
+    final pageInset = pageDisplayMode == 'paged' ? 22.0 : 0.0;
+    final imageWidth = (MediaQuery.sizeOf(context).width -
+            pageInset -
+            (editorPageMargin * 2))
+        .clamp(1.0, double.infinity);
     final imageDelta = delta.Delta()
       ..retain(index)
       ..insert(
