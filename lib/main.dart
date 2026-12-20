@@ -2663,7 +2663,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     if (body != null && body.startsWith(marker)) {
       try {
         final rawDelta = jsonDecode(body.substring(marker.length)) as List;
-        final screenWidth = _availableScreenWidth;
+        const imageWidth = 1080.0;
         final normalizedDelta = rawDelta.map((rawOp) {
           final op = Map<String, dynamic>.from(rawOp as Map);
           final insert = op['insert'];
@@ -2674,7 +2674,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
             // flutter_quill_extensions reads image sizing from the CSS-like
             // "style" attribute. A numeric "width" attribute is ignored.
             // Set width only so the source aspect ratio determines the height.
-            attributes['style'] = 'width: ${screenWidth}px;';
+            attributes['style'] = 'width: ${imageWidth}px;';
             op['attributes'] = attributes;
           }
           return op;
@@ -2924,7 +2924,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     );
     if (!mounted || selectedPath == null) return;
     final index = controller.selection.extentOffset.clamp(0, controller.document.length - 1);
-    final imageWidth = MediaQuery.sizeOf(context).width;
+    const imageWidth = 1080.0;
     final imageDelta = delta.Delta()
       ..retain(index)
       ..insert(
@@ -2969,7 +2969,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     if (!mounted || editedPath == null || editedPath == imagePath) return;
 
     // Replace exactly the tapped embed; the original file remains untouched.
-    final imageWidth = MediaQuery.sizeOf(context).width;
+    const imageWidth = 1080.0;
     final replacement = delta.Delta()
       ..retain(embedContext.node.documentOffset)
       ..delete(1)
@@ -3972,8 +3972,7 @@ class FullWidthNoteImageEmbedBuilder extends quill.EmbedBuilder {
   @override
   Widget build(BuildContext context, quill.EmbedContext embedContext) {
     final mediaQuery = MediaQuery.of(context);
-    final availableWidth =
-        mediaQuery.size.width - mediaQuery.viewPadding.horizontal;
+    const availableWidth = 1080.0;
     final image = QuillEditorImageEmbedBuilder(config: config).build(
       context,
       embedContext,
