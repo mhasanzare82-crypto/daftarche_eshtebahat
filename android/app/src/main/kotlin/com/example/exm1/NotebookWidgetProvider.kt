@@ -53,7 +53,8 @@ class NotebookWidgetProvider : AppWidgetProvider() {
             val prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
             val notes = parseArray(prefs.getString(NOTES_KEY, "[]"))
             val pinnedTopicId = prefs.getString(PINNED_TOPIC_ID, null)
-            if (pinnedTopicId != null && !showSpecificTopic(context, pinnedTopicId)) {
+            if (pinnedTopicId != null && prefs.getString(SELECTION_ID, null) != pinnedTopicId &&
+                !showSpecificTopic(context, pinnedTopicId)) {
                 prefs.edit().remove(PINNED_TOPIC_ID).apply()
             }
             val selectedId = prefs.getString(SELECTION_ID, null)
@@ -133,7 +134,6 @@ class NotebookWidgetProvider : AppWidgetProvider() {
                 .putString(SELECTION_TITLE, title)
                 .putString(SELECTION_TEXT, segments.random())
                 .apply()
-            refreshAll(context)
             return true
         }
 
