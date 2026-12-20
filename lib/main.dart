@@ -25,6 +25,7 @@ import 'screens/page_display_settings_page.dart';
 import 'screens/structure_manager_page.dart';
 import 'screens/widget_settings_page.dart';
 import 'widgets/app_background_layer.dart';
+import 'widgets/note_image_embed_builder.dart';
 
 const String _quillNoteMarker = '__quill_note_v1__';
 const String _legacyRichNoteMarker = '__rich_note_v1__';
@@ -2917,14 +2918,10 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     );
     if (!mounted || selectedPath == null) return;
     final index = controller.selection.extentOffset.clamp(0, controller.document.length - 1);
-    const imageWidth = 1080.0;
     final imageDelta = delta.Delta()
       ..retain(index)
-      ..insert(
-        {'image': selectedPath},
-        {'style': 'width: ${imageWidth}px;'},
-      )
-      ..insert('\n');
+      ..insert({'image': selectedPath})
+      ..insert('\\n');
     controller.document.compose(imageDelta, quill.ChangeSource.local);
     controller.updateSelection(
       TextSelection.collapsed(offset: index + 2),
@@ -2962,14 +2959,10 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     if (!mounted || editedPath == null || editedPath == imagePath) return;
 
     // Replace exactly the tapped embed; the original file remains untouched.
-    const imageWidth = 1080.0;
     final replacement = delta.Delta()
       ..retain(embedContext.node.documentOffset)
       ..delete(1)
-      ..insert(
-        {'image': editedPath},
-        {'style': 'width: ${imageWidth}px;'},
-      );
+      ..insert({'image': editedPath});
     controller.document.compose(replacement, quill.ChangeSource.local);
   }
 
@@ -3927,73 +3920,12 @@ List<quill.EmbedBuilder> _noteEditorEmbedBuilders({
   Future<void> Function(BuildContext, quill.EmbedContext)? onImageTap,
 }) {
   return [
-    FullWidthNoteImageEmbedBuilder(
-      onImageTap: onImageTap,
-    ),
+    NoteImageEmbedBuilder(onImageTap: onImageTap),
     ...FlutterQuillEmbeds.editorBuilders().where(
       (builder) => builder.key != 'image',
     ),
     const HorizontalRuleEmbedBuilder(),
   ];
-}
-
-/// Lets note images use the full safe screen width without changing the
-/// horizontal padding applied to ordinary text by QuillEditorConfig.
-class FullWidthNoteImageEmbedBuilder extends quill.EmbedBuilder {
-  const FullWidthNoteImageEmbedBuilder({
-    this.onImageTap,
-  });
-
-  final Future<void> Function(BuildContext, quill.EmbedContext)? onImageTap;
-
-  @override
-  String get key => 'image';
-
-  @override
-  bool get expanded => false;
-
-  @override
-  Widget build(BuildContext context, quill.EmbedContext embedContext) {
-    final imagePath = embedContext.node.value.data;
-    final imageFile = imagePath is String ? File(imagePath) : null;
-
-    // 1080 is the target source/decode width, not a logical screen width.
-    // The rendered widget must obey the actual editor constraints.
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final displayWidth = constraints.maxWidth.isFinite
-            ? constraints.maxWidth
-            : MediaQuery.sizeOf(context).width;
-        if (imageFile == null || !imageFile.existsSync()) {
-          return SizedBox(
-            width: displayWidth,
-            child: const Center(
-              child: Icon(Icons.broken_image_outlined, semanticLabel: 'تصویر پیدا نشد'),
-            ),
-          );
-        }
-
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onImageTap == null
-              ? null
-              : () => onImageTap!(context, embedContext),
-          child: Image.file(
-            imageFile,
-            width: displayWidth,
-            cacheWidth: 1080,
-            fit: BoxFit.contain,
-            errorBuilder: (context, error, stackTrace) => SizedBox(
-              width: displayWidth,
-              child: const Center(
-                child: Icon(Icons.broken_image_outlined, semanticLabel: 'بارگذاری تصویر ناموفق بود'),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
 }
 
 class HorizontalRuleEmbedBuilder extends quill.EmbedBuilder {
