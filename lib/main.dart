@@ -2916,17 +2916,14 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     await File(picked.path).copy(originalPath);
     if (!mounted) return;
 
-    // Open the drawing canvas immediately after choosing a photo. The user can
-    // save an annotated copy or insert the untouched original.
+    // Keep the original file and insert either its untouched version or a
+    // separately saved drawing produced by the drawing screen.
     final selectedPath = await Navigator.push<String>(
       context,
       MaterialPageRoute(builder: (_) => DrawingPage(imagePath: originalPath)),
     );
     if (!mounted || selectedPath == null) return;
     final index = controller.selection.extentOffset.clamp(0, controller.document.length - 1);
-    // flutter_quill_extensions reads image dimensions from its CSS-like
-    // "style" attribute. Use the full logical screen width and leave height
-    // unset so the image keeps its original aspect ratio.
     final imageWidth = MediaQuery.sizeOf(context).width;
     final imageDelta = delta.Delta()
       ..retain(index)
@@ -2940,6 +2937,38 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       TextSelection.collapsed(offset: index + 2),
       quill.ChangeSource.local,
     );
+  }
+
+  Future<void> _editEmbeddedImage(
+    BuildContext imageContext,
+    quill.EmbedContext embedContext,
+  ) async {
+    final imagePath = embedContext.node.value.data;
+    if (imagePath is! String || imagePath.isEmpty || !await File(imagePath).exists()) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('فایل تصویر برای ویرایش پیدا نشد.')),
+        );
+      }
+      return;
+    }
+
+    final editedPath = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (_) => DrawingPage(imagePath: imagePath)),
+    );
+    if (!mounted || editedPath == null || editedPath == imagePath) return;
+
+    // Replace exactly the tapped embed; the original file remains untouched.
+    final imageWidth = MediaQuery.sizeOf(context).width;
+    final replacement = delta.Delta()
+      ..retain(embedContext.node.documentOffset)
+      ..delete(1)
+      ..insert(
+        {'image': editedPath},
+        {'style': 'width: ${imageWidth}px;'},
+      );
+    controller.document.compose(replacement, quill.ChangeSource.local);
   }
 
   void insertHorizontalRule() {
@@ -3826,7 +3855,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                         config: quill.QuillEditorConfig(
                           padding: EdgeInsets.all(editorPageMargin),
                           placeholder: 'تایپ را آغاز کنید ...',
-                          embedBuilders: _noteEditorEmbedBuilders(),
+                          embedBuilders: _noteEditorEmbedBuilders(onImageTap: _editEmbeddedImage),
                         ),
                       ),
                     ),
@@ -3836,7 +3865,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                     config: quill.QuillEditorConfig(
                       padding: EdgeInsets.all(editorPageMargin),
                       placeholder: 'تایپ را آغاز کنید ...',
-                      embedBuilders: _noteEditorEmbedBuilders(),
+                      embedBuilders: _noteEditorEmbedBuilders(onImageTap: _editEmbeddedImage),
                     ),
                   ),
           ),
@@ -3892,7 +3921,9 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
 
 
 
-List<quill.EmbedBuilder> _noteEditorEmbedBuilders() {
+List<quill.EmbedBuilder> _noteEditorEmbedBuilders({
+  Future<void> Function(BuildContext, quill.EmbedContext)? onImageTap,
+}) {
   final imageConfig = QuillEditorImageEmbedConfig(
     imageProviderBuilder: (context, imageUrl) {
       final local = File(imageUrl);
@@ -3901,7 +3932,10 @@ List<quill.EmbedBuilder> _noteEditorEmbedBuilders() {
   );
 
   return [
-    FullWidthNoteImageEmbedBuilder(config: imageConfig),
+    FullWidthNoteImageEmbedBuilder(
+      config: imageConfig,
+      onImageTap: onImageTap,
+    ),
     ...FlutterQuillEmbeds.editorBuilders().where(
       (builder) => builder.key != 'image',
     ),
@@ -3912,9 +3946,13 @@ List<quill.EmbedBuilder> _noteEditorEmbedBuilders() {
 /// Lets note images use the full safe screen width without changing the
 /// horizontal padding applied to ordinary text by QuillEditorConfig.
 class FullWidthNoteImageEmbedBuilder extends quill.EmbedBuilder {
-  const FullWidthNoteImageEmbedBuilder({required this.config});
+  const FullWidthNoteImageEmbedBuilder({
+    required this.config,
+    this.onImageTap,
+  });
 
   final QuillEditorImageEmbedConfig config;
+  final Future<void> Function(BuildContext, quill.EmbedContext)? onImageTap;
 
   @override
   String get key => 'image';
@@ -3927,14 +3965,21 @@ class FullWidthNoteImageEmbedBuilder extends quill.EmbedBuilder {
     final mediaQuery = MediaQuery.of(context);
     final availableWidth =
         mediaQuery.size.width - mediaQuery.viewPadding.horizontal;
+    final image = QuillEditorImageEmbedBuilder(config: config).build(
+      context,
+      embedContext,
+    );
 
     return OverflowBox(
       alignment: Alignment.center,
       minWidth: availableWidth,
       maxWidth: availableWidth,
-      child: QuillEditorImageEmbedBuilder(config: config).build(
-        context,
-        embedContext,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onImageTap == null
+            ? null
+            : () => onImageTap!(context, embedContext),
+        child: image,
       ),
     );
   }
