@@ -16,6 +16,7 @@ class NotebookWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         if (intent.action == ACTION_RANDOMIZE) {
+            context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE).edit().remove(PINNED_TOPIC_ID).apply()
             chooseRandomQuote(context)
             refreshAll(context)
         }
@@ -28,9 +29,13 @@ class NotebookWidgetProvider : AppWidgetProvider() {
     companion object {
         private const val PREFS_FILE = "FlutterSharedPreferences"
         private const val NOTES_KEY = "flutter.notebook_notes"
+        private const val SELECTED_NOTE_IDS_KEY = "flutter.notebook_widget_selected_note_ids"
+        private const val SELECTED_FOLDER_IDS_KEY = "flutter.notebook_widget_selected_folder_ids"
+        private const val SELECTION_CONFIGURED_KEY = "flutter.notebook_widget_selection_configured"
         private const val SELECTION_ID = "smart_quote_widget_note_id"
         private const val SELECTION_TITLE = "smart_quote_widget_title"
         private const val SELECTION_TEXT = "smart_quote_widget_text"
+        private const val PINNED_TOPIC_ID = "smart_quote_widget_pinned_topic_id"
         private const val ACTION_RANDOMIZE = "com.mhasanzare82.daftarcheeshtebahat.SMART_QUOTE_RANDOMIZE"
         private const val QUILL_MARKER = "__quill_note_v1__"
         private const val LEGACY_MARKER = "__rich_note_v1__"
@@ -47,11 +52,30 @@ class NotebookWidgetProvider : AppWidgetProvider() {
         private fun updateOne(context: Context, manager: AppWidgetManager, widgetId: Int) {
             val prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
             val notes = parseArray(prefs.getString(NOTES_KEY, "[]"))
-            val selectedId = prefs.getString(SELECTION_ID, null)
-            val selectedStillExists = selectedId != null && (0 until notes.length()).any {
-                notes.optJSONObject(it)?.optString("id") == selectedId
+            val pinnedTopicId = prefs.getString(PINNED_TOPIC_ID, null)
+            if (pinnedTopicId != null) {
+                val pinnedNote = (0 until notes.length())
+                    .asSequence()
+                    .mapNotNull { notes.optJSONObject(it) }
+                    .firstOrNull { it.optString("id") == pinnedTopicId }
+                val pinnedHasContent = pinnedNote != null &&
+                    extractSegments(pinnedNote.optString("body")).isNotEmpty()
+
+                when {
+                    !pinnedHasContent -> {
+                        prefs.edit().remove(PINNED_TOPIC_ID).apply()
+                        chooseRandomQuote(context)
+                    }
+                    prefs.getString(SELECTION_ID, null) != pinnedTopicId -> {
+                        showSpecificTopic(context, pinnedTopicId, refreshWidgets = false)
+                    }
+                }
+            } else {
+                val selectedId = prefs.getString(SELECTION_ID, null)
+                val eligibleIds = eligibleNotes(prefs, notes).map { it.optString("id") }.toSet()
+                val selectedStillEligible = selectedId != null && eligibleIds.contains(selectedId)
+                if (!selectedStillEligible) chooseRandomQuote(context)
             }
-            if (!selectedStillExists) chooseRandomQuote(context)
 
             val current = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
             val title = current.getString(SELECTION_TITLE, null) ?: "باکس هوشمند"
@@ -60,6 +84,15 @@ class NotebookWidgetProvider : AppWidgetProvider() {
             val views = RemoteViews(context.packageName, R.layout.notebook_widget)
             views.setTextViewText(R.id.widget_quote_title, title)
             views.setTextViewText(R.id.widget_quote_text, text)
+            views.setOnClickPendingIntent(
+                R.id.widget_topic_button,
+                PendingIntent.getActivity(
+                    context,
+                    71003,
+                    Intent(context, WidgetTopicPickerActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
             views.setOnClickPendingIntent(
                 R.id.widget_random_button,
                 PendingIntent.getBroadcast(
@@ -82,12 +115,12 @@ class NotebookWidgetProvider : AppWidgetProvider() {
             manager.updateAppWidget(widgetId, views)
         }
 
-        private fun chooseRandomQuote(context: Context) {
+        fun chooseRandomQuote(context: Context) {
             val prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
-            val notes = parseArray(prefs.getString(NOTES_KEY, "[]"))
+            val allNotes = parseArray(prefs.getString(NOTES_KEY, "[]"))
+            val notes = eligibleNotes(prefs, allNotes)
             val grouped = linkedMapOf<String, MutableList<QuoteCandidate>>()
-            for (index in 0 until notes.length()) {
-                val note = notes.optJSONObject(index) ?: continue
+            for (note in notes) {
                 val id = note.optString("id")
                 if (id.isBlank()) continue
                 val title = note.optString("title").trim().ifBlank { "بدون موضوع" }
@@ -108,6 +141,58 @@ class NotebookWidgetProvider : AppWidgetProvider() {
                 .putString(SELECTION_TITLE, chosen.title)
                 .putString(SELECTION_TEXT, chosen.text)
                 .apply()
+        }
+
+        fun showSpecificTopic(
+            context: Context,
+            noteId: String,
+            refreshWidgets: Boolean = true
+        ): Boolean {
+            val prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+            val allNotes = parseArray(prefs.getString(NOTES_KEY, "[]"))
+            val note = (0 until allNotes.length()).mapNotNull { allNotes.optJSONObject(it) }
+                .firstOrNull { it.optString("id") == noteId } ?: return false
+            val title = note.optString("title").trim().ifBlank { "بدون موضوع" }
+            val segments = extractSegments(note.optString("body"))
+            if (segments.isEmpty()) return false
+            prefs.edit()
+                .putString(PINNED_TOPIC_ID, noteId)
+                .putString(SELECTION_ID, noteId)
+                .putString(SELECTION_TITLE, title)
+                .putString(SELECTION_TEXT, segments.random())
+                .apply()
+            if (refreshWidgets) refreshAll(context)
+            return true
+        }
+
+        private fun eligibleNotes(prefs: android.content.SharedPreferences, allNotes: JSONArray): List<JSONObject> {
+            // Before the user configures the widget, preserve the previous
+            // all-notes behavior for existing installations.
+            if (!prefs.getBoolean(SELECTION_CONFIGURED_KEY, false)) {
+                return (0 until allNotes.length()).mapNotNull { allNotes.optJSONObject(it) }
+            }
+
+            val selectedNoteIds = parseArray(
+                prefs.getString(SELECTED_NOTE_IDS_KEY, "[]")
+            ).let { array -> (0 until array.length()).mapNotNull { array.optString(it).takeIf { value -> value.isNotBlank() } }.toSet() }
+            val selectedFolderIds = parseArray(
+                prefs.getString(SELECTED_FOLDER_IDS_KEY, "[]")
+            ).let { array -> (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }.toSet() }
+
+            if (selectedNoteIds.isEmpty() && selectedFolderIds.isEmpty()) return emptyList()
+
+            // A linked map deduplicates notes selected directly and through a folder.
+            val eligible = linkedMapOf<String, JSONObject>()
+            for (index in 0 until allNotes.length()) {
+                val note = allNotes.optJSONObject(index) ?: continue
+                val id = note.optString("id")
+                if (id.isBlank()) continue
+                val folderId = note.optString("folderId").takeIf { it.isNotBlank() && it != "null" }
+                if (selectedNoteIds.contains(id) || (folderId != null && selectedFolderIds.contains(folderId))) {
+                    eligible[id] = note
+                }
+            }
+            return eligible.values.toList()
         }
 
         private fun extractSegments(body: String): List<String> {

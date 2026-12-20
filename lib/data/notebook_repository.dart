@@ -167,6 +167,62 @@ class NotebookRepository {
     }
   }
 
+  static const _widgetSelectedNoteIdsKey = 'notebook_widget_selected_note_ids';
+  static const _widgetSelectedFolderIdsKey = 'notebook_widget_selected_folder_ids';
+  static const _widgetSelectionConfiguredKey = 'notebook_widget_selection_configured';
+
+  Future<List<String>> loadWidgetSelectedNoteIds() async {
+    final prefs = await SharedPreferences.getInstance();
+    return _decodeStringList(prefs.getString(_widgetSelectedNoteIdsKey));
+  }
+
+  Future<List<String>> loadWidgetSelectedFolderIds() async {
+    final prefs = await SharedPreferences.getInstance();
+    return _decodeStringList(prefs.getString(_widgetSelectedFolderIdsKey));
+  }
+
+  Future<void> saveWidgetContentSelection({
+    required List<String> noteIds,
+    required List<String> folderIds,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final uniqueNoteIds = noteIds.toSet().toList();
+    final uniqueFolderIds = folderIds.toSet().toList();
+    final noteSaved = await prefs.setString(
+      _widgetSelectedNoteIdsKey,
+      jsonEncode(uniqueNoteIds),
+    );
+    final folderSaved = await prefs.setString(
+      _widgetSelectedFolderIdsKey,
+      jsonEncode(uniqueFolderIds),
+    );
+    final configuredSaved = await prefs.setBool(
+      _widgetSelectionConfiguredKey,
+      true,
+    );
+    if (!noteSaved || !folderSaved || !configuredSaved) {
+      throw StateError('Unable to persist widget content selection');
+    }
+
+    // Invalidate the previous random item so the next widget refresh selects
+    // from the newly configured source set.
+    await prefs.remove('smart_quote_widget_note_id');
+    await prefs.remove('smart_quote_widget_title');
+    await prefs.remove('smart_quote_widget_text');
+    await HomeWidgetSync.refresh();
+  }
+
+  List<String> _decodeStringList(String? raw) {
+    if (raw == null || raw.isEmpty) return <String>[];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return <String>[];
+      return decoded.whereType<String>().toList();
+    } catch (_) {
+      return <String>[];
+    }
+  }
+
   static const _editorLineSpacingKey = 'notebook_editor_line_spacing';
   static const _editorPageMarginKey = 'notebook_editor_page_margin';
 
