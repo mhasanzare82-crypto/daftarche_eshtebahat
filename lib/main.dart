@@ -2921,7 +2921,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     final imageDelta = delta.Delta()
       ..retain(index)
       ..insert({'image': selectedPath})
-      ..insert('\\n');
+      ..insert(String.fromCharCode(10));
     controller.document.compose(imageDelta, quill.ChangeSource.local);
     controller.updateSelection(
       TextSelection.collapsed(offset: index + 2),
