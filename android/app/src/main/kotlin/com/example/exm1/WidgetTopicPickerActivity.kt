@@ -213,9 +213,9 @@ class WidgetTopicPickerActivity : Activity() {
     private fun matchWrap() = LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
     )
-    private fun Linear(weight: Int) = LinearLayout.LayoutParams(
-        if (weight == 1) 0 else LinearLayout.LayoutParams.MATCH_PARENT,
-        LinearLayout.LayoutParams.MATCH_PARENT,
-        if (weight == 1) 1f else 0f
-    )
+    private fun Linear(height: Int) = if (height == 1) {
+        LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+    } else {
+        LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(height))
+    }
 }
