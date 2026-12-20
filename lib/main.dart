@@ -2605,6 +2605,8 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   bool _showAdditionalToolbar = false;
   double editorLineSpacing = 2.0;
   double editorPageMargin = 14.0;
+  double editorBackgroundOpacity = 100.0;
+  double editorBackgroundBlur = 0.0;
   static const List<String> defaultToolbarOrder = [
     'color', 'backgroundColor', 'listNumbers', 'pageMargin', 'alignRight',
     'alignCenter', 'alignLeft', 'theme', 'audio',
@@ -2741,29 +2743,69 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
 
 
   Future<void> selectEditorTheme() async {
+    var opacity = editorBackgroundOpacity;
+    var blur = editorBackgroundBlur;
     final selected = await showDialog<NoteTheme>(
       context: context,
-      builder: (dialogContext) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
-          title: const Text('انتخاب تم یادداشت'),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: ListView(
-              shrinkWrap: true,
-              children: widget.themes.map((theme) => ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: Color(theme.backgroundColor),
-                  child: Icon(Icons.text_fields, color: Color(theme.textColor)),
-                ),
-                title: Text(theme.name),
-                selected: theme.backgroundColor == themeColor &&
-                    theme.textColor == themeTextColor &&
-                    theme.fontFamily == themeFontFamily,
-                onTap: () => Navigator.pop(dialogContext, theme),
-              )).toList(),
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, refreshDialog) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: const Text('انتخاب تم یادداشت'),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('شفافیت تصویر پس‌زمینه: ${opacity.round()}٪'),
+                        Slider(
+                          value: opacity, min: 0, max: 100, divisions: 100,
+                          label: '${opacity.round()}٪',
+                          onChanged: (value) {
+                            refreshDialog(() => opacity = value);
+                            if (mounted) setState(() => editorBackgroundOpacity = value);
+                          },
+                          onChangeEnd: (value) async {
+                            await NotebookRepository().saveEditorBackgroundOpacity(value);
+                          },
+                        ),
+                        const SizedBox(height: 4),
+                        Text('میزان تاری تصویر: ${blur.round()}٪'),
+                        Slider(
+                          value: blur, min: 0, max: 100, divisions: 100,
+                          label: '${blur.round()}٪',
+                          onChanged: (value) {
+                            refreshDialog(() => blur = value);
+                            if (mounted) setState(() => editorBackgroundBlur = value);
+                          },
+                          onChangeEnd: (value) async {
+                            await NotebookRepository().saveEditorBackgroundBlur(value);
+                          },
+                        ),
+                        const Divider(height: 18),
+                        const Text('تم‌های آماده', style: TextStyle(fontWeight: FontWeight.bold)),
+                      ],
+                    ),
+                  ),
+                  ...widget.themes.map((theme) => ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: Color(theme.backgroundColor),
+                      child: Icon(Icons.text_fields, color: Color(theme.textColor)),
+                    ),
+                    title: Text(theme.name),
+                    selected: theme.backgroundColor == themeColor &&
+                        theme.textColor == themeTextColor &&
+                        theme.fontFamily == themeFontFamily,
+                    onTap: () => Navigator.pop(dialogContext, theme),
+                  )),
+                ],
+              ),
             ),
-          ),
           actions: [
             TextButton.icon(
               onPressed: () {
@@ -2787,6 +2829,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
               child: const Text('انصراف'),
             ),
           ],
+          ),
         ),
       ),
     );
@@ -3155,11 +3198,15 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     final values = await Future.wait<double>([
       repository.loadEditorLineSpacing(),
       repository.loadEditorPageMargin(),
+      repository.loadEditorBackgroundOpacity(),
+      repository.loadEditorBackgroundBlur(),
     ]);
     if (!mounted) return;
     setState(() {
       editorLineSpacing = values[0].clamp(0.8, 3.0).toDouble();
       editorPageMargin = values[1].clamp(0.0, 48.0).toDouble();
+      editorBackgroundOpacity = values[2].clamp(0.0, 100.0).toDouble();
+      editorBackgroundBlur = values[3].clamp(0.0, 100.0).toDouble();
     });
     _applyGlobalLineSpacing();
   }
@@ -3673,20 +3720,37 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       body: Column(children: [
         Expanded(
           child: Container(
-        decoration: BoxDecoration(
-          color: Color(themeColor),
-          image: backgroundImagePath != null && File(backgroundImagePath!).existsSync()
-              ? DecorationImage(
-                  image: FileImage(File(backgroundImagePath!)),
-                  fit: BoxFit.cover,
-                  colorFilter: ColorFilter.mode(
-                    Colors.black.withValues(alpha: 0.12),
-                    BlendMode.darken,
+            color: Color(themeColor),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (backgroundImagePath != null && File(backgroundImagePath!).existsSync())
+                  Positioned.fill(
+                    child: ClipRect(
+                      child: ImageFiltered(
+                        imageFilter: ui.ImageFilter.blur(
+                          sigmaX: editorBackgroundBlur * 0.24,
+                          sigmaY: editorBackgroundBlur * 0.24,
+                        ),
+                        child: Opacity(
+                          opacity: (editorBackgroundOpacity / 100).clamp(0.0, 1.0),
+                          child: ColorFiltered(
+                            colorFilter: ColorFilter.mode(
+                              Colors.black.withValues(alpha: 0.12),
+                              BlendMode.darken,
+                            ),
+                            child: Image.file(
+                              File(backgroundImagePath!),
+                              fit: BoxFit.cover,
+                              width: double.infinity,
+                              height: double.infinity,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                )
-              : null,
-        ),
-        child: Column(children: [
+                Column(children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(children: [
@@ -3797,6 +3861,8 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
               ),
             ),
         ]),
+              ],
+            ),
           ),
         ),
         // The editor body is resized by Scaffold for the IME. Keeping the
