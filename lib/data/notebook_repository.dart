@@ -139,6 +139,29 @@ class NotebookRepository {
     }
   }
 
+  static const _globalNoteThemeKey = 'notebook_global_note_theme';
+
+  Future<NoteTheme?> loadGlobalNoteTheme() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_globalNoteThemeKey);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      return NoteTheme.fromJson(Map<String, dynamic>.from(decoded));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveGlobalNoteTheme(NoteTheme? value) async {
+    final prefs = await SharedPreferences.getInstance();
+    final success = value == null
+        ? await prefs.remove(_globalNoteThemeKey)
+        : await prefs.setString(_globalNoteThemeKey, jsonEncode(value.toJson()));
+    if (!success) throw StateError('Unable to persist global note theme');
+  }
+
   static const _fullCardPreviewKey = 'notebook_full_card_preview';
   static const _smartQuoteCardEnabledKey = 'notebook_smart_quote_card_enabled';
 
