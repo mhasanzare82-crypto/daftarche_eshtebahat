@@ -124,7 +124,7 @@ private class QuoteRemoteViewsFactory(
                     null
                 } else {
                     var sampleSize = 1
-                    while (bounds.outWidth / sampleSize > 900 || bounds.outHeight / sampleSize > 650) {
+                    while (bounds.outWidth / sampleSize > 480 || bounds.outHeight / sampleSize > 360) {
                         sampleSize *= 2
                     }
                     val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
