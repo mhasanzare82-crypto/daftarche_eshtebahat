@@ -14,8 +14,6 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:orientation="vertical"
-        android:clickable="true"
-        android:focusable="true"
         android:padding="5dp">
 
         <TextView
@@ -32,17 +30,26 @@
             android:paddingBottom="10dp" />
 
         <TextView
-            android:id="@+id/widget_quote_text"
+            android:id="@+id/widget_quote_empty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="متنی برای نمایش وجود ندارد."
+            android:textColor="#D8DEE7"
+            android:textSize="13sp"
+            android:visibility="gone" />
+
+        <ListView
+            android:id="@+id/widget_quote_list"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:gravity="top|start"
-            android:ellipsize="end"
-            android:maxLines="12"
-            android:text="متن انتخاب‌شده در این قسمت نمایش داده می‌شود."
-            android:textColor="#D8DEE7"
-            android:textSize="13sp"
-            android:lineSpacingExtra="3dp" />
+            android:divider="@android:color/transparent"
+            android:dividerHeight="0dp"
+            android:cacheColorHint="@android:color/transparent"
+            android:scrollbars="vertical"
+            android:fadeScrollbars="true"
+            android:clipToPadding="false"
+            android:paddingBottom="4dp" />
     </LinearLayout>
 
     <LinearLayout
