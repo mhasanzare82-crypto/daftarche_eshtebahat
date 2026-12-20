@@ -223,6 +223,37 @@ class NotebookRepository {
     }
   }
 
+  static const _editorBackgroundOpacityKey = 'notebook_editor_background_image_opacity';
+  static const _editorBackgroundBlurKey = 'notebook_editor_background_image_blur';
+
+  Future<double> loadEditorBackgroundOpacity() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getDouble(_editorBackgroundOpacityKey) ?? 100.0)
+        .clamp(0.0, 100.0).toDouble();
+  }
+
+  Future<void> saveEditorBackgroundOpacity(double value) async {
+    final normalized = value.clamp(0.0, 100.0).toDouble();
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setDouble(_editorBackgroundOpacityKey, normalized)) {
+      throw StateError('Unable to persist editor background opacity');
+    }
+  }
+
+  Future<double> loadEditorBackgroundBlur() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getDouble(_editorBackgroundBlurKey) ?? 0.0)
+        .clamp(0.0, 100.0).toDouble();
+  }
+
+  Future<void> saveEditorBackgroundBlur(double value) async {
+    final normalized = value.clamp(0.0, 100.0).toDouble();
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setDouble(_editorBackgroundBlurKey, normalized)) {
+      throw StateError('Unable to persist editor background blur');
+    }
+  }
+
   static const _editorLineSpacingKey = 'notebook_editor_line_spacing';
   static const _editorPageMarginKey = 'notebook_editor_page_margin';
 
