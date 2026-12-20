@@ -2940,7 +2940,6 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   }
 
   Future<void> _editEmbeddedImage(
-    BuildContext imageContext,
     quill.EmbedContext embedContext,
   ) async {
     final imagePath = embedContext.node.value.data;
@@ -3922,7 +3921,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
 
 
 List<quill.EmbedBuilder> _noteEditorEmbedBuilders({
-  Future<void> Function(BuildContext, quill.EmbedContext)? onImageTap,
+  Future<void> Function(quill.EmbedContext)? onImageTap,
 }) {
   final imageConfig = QuillEditorImageEmbedConfig(
     imageProviderBuilder: (context, imageUrl) {
