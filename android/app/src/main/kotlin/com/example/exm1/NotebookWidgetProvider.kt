@@ -122,7 +122,7 @@ class NotebookWidgetProvider : AppWidgetProvider() {
 
             val selectedNoteIds = parseArray(
                 prefs.getString(SELECTED_NOTE_IDS_KEY, "[]")
-            ).let { array -> (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }.toSet() }
+            ).let { array -> (0 until array.length()).mapNotNull { array.optString(it).takeIf { value -> value.isNotBlank() } }.toSet() }
             val selectedFolderIds = parseArray(
                 prefs.getString(SELECTED_FOLDER_IDS_KEY, "[]")
             ).let { array -> (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }.toSet() }
