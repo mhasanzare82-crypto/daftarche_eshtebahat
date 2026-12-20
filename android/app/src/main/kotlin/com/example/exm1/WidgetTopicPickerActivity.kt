@@ -203,7 +203,7 @@ class WidgetTopicPickerActivity : Activity() {
         }
         listContainer.addView(row, Linear(48))
         val divider = View(this).apply { setBackgroundColor(Color.rgb(235, 237, 240)) }
-        listContainer.addView(divider, Linear(1))
+        listContainer.addView(divider, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)))
     }
 
     private fun parseArray(raw: String?): JSONArray =
