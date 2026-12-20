@@ -53,14 +53,18 @@ class NotebookWidgetProvider : AppWidgetProvider() {
             val prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
             val notes = parseArray(prefs.getString(NOTES_KEY, "[]"))
             val pinnedTopicId = prefs.getString(PINNED_TOPIC_ID, null)
-            if (pinnedTopicId != null && prefs.getString(SELECTION_ID, null) != pinnedTopicId &&
-                !showSpecificTopic(context, pinnedTopicId)) {
-                prefs.edit().remove(PINNED_TOPIC_ID).apply()
+            if (pinnedTopicId != null) {
+                if (prefs.getString(SELECTION_ID, null) != pinnedTopicId &&
+                    !showSpecificTopic(context, pinnedTopicId)) {
+                    prefs.edit().remove(PINNED_TOPIC_ID).apply()
+                    chooseRandomQuote(context)
+                }
+            } else {
+                val selectedId = prefs.getString(SELECTION_ID, null)
+                val eligibleIds = eligibleNotes(prefs, notes).map { it.optString("id") }.toSet()
+                val selectedStillEligible = selectedId != null && eligibleIds.contains(selectedId)
+                if (!selectedStillEligible) chooseRandomQuote(context)
             }
-            val selectedId = prefs.getString(SELECTION_ID, null)
-            val eligibleIds = eligibleNotes(prefs, notes).map { it.optString("id") }.toSet()
-            val selectedStillEligible = selectedId != null && eligibleIds.contains(selectedId)
-            if (!selectedStillEligible) chooseRandomQuote(context)
 
             val current = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
             val title = current.getString(SELECTION_TITLE, null) ?: "باکس هوشمند"
@@ -143,6 +147,7 @@ class NotebookWidgetProvider : AppWidgetProvider() {
                 .putString(SELECTION_TITLE, title)
                 .putString(SELECTION_TEXT, segments.random())
                 .apply()
+            refreshAll(context)
             return true
         }
 
