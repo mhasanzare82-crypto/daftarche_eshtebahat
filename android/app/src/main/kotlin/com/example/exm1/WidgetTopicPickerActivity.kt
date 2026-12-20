@@ -68,7 +68,7 @@ class WidgetTopicPickerActivity : Activity() {
         searchField = EditText(this).apply {
             hint = "جست‌وجوی موضوع"
             textSize = 14f
-            singleLine = true
+            isSingleLine = true
             setPadding(dp(10), 0, dp(10), 0)
             setBackgroundColor(Color.WHITE)
             addTextChangedListener(object : TextWatcher {
@@ -146,7 +146,10 @@ class WidgetTopicPickerActivity : Activity() {
                     children.forEach { addNoteRow(it, true) }
                 }
             }
-            val unfiled = matching.filter { it.optString("folderId").isBlank() || it.optString("folderId") == "null" }
+            val unfiled = matching.filter {
+                val folderId = it.optString("folderId")
+                folderId.isBlank() || folderId == "null" || !folderNames.containsKey(folderId)
+            }
             if (unfiled.isNotEmpty()) {
                 addFolderHeader("__unfiled__", "بدون پوشه", unfiled.size)
                 if ("__unfiled__" in expandedFolders || query.isNotBlank()) {
@@ -154,9 +157,7 @@ class WidgetTopicPickerActivity : Activity() {
                 }
             }
         } else {
-            matching.filter {
-                it.optString("folderId").isBlank() || it.optString("folderId") == "null"
-            }.forEach { addNoteRow(it, false) }
+            matching.forEach { addNoteRow(it, false) }
         }
         if (listContainer.childCount == 0) {
             val empty = TextView(this).apply {
