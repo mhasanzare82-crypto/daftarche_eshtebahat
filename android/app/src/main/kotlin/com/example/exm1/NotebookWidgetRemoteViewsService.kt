@@ -1,48 +1,76 @@
 package com.example.exm1
 
-import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 
 class NotebookWidgetRemoteViewsService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory =
         QuoteRemoteViewsFactory(applicationContext)
 }
 
+private data class WidgetRow(val type: String, val value: String)
+
 private class QuoteRemoteViewsFactory(
     private val context: Context
 ) : RemoteViewsService.RemoteViewsFactory {
-    private var chunks: List<String> = emptyList()
+    private var rows: List<WidgetRow> = emptyList()
 
-    override fun onCreate() = loadText()
+    override fun onCreate() = loadContent()
 
-    override fun onDataSetChanged() = loadText()
+    override fun onDataSetChanged() = loadContent()
 
-    private fun loadText() {
+    private fun loadContent() {
         val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-        val text = prefs.getString("smart_quote_widget_text", null).orEmpty()
-        chunks = splitForRows(text).ifEmpty { listOf("متنی برای نمایش وجود ندارد.") }
+        val rawContent = prefs.getString("smart_quote_widget_content", null)
+        rows = if (!rawContent.isNullOrBlank()) {
+            parseContent(rawContent)
+        } else {
+            splitText(prefs.getString("smart_quote_widget_text", null).orEmpty())
+        }
+        if (rows.isEmpty()) rows = listOf(WidgetRow("text", "متنی برای نمایش وجود ندارد."))
     }
 
-    private fun splitForRows(text: String): List<String> {
+    private fun parseContent(raw: String): List<WidgetRow> {
+        return try {
+            val content = JSONArray(raw)
+            val result = mutableListOf<WidgetRow>()
+            for (index in 0 until content.length()) {
+                val item = content.optJSONObject(index) ?: continue
+                when (item.optString("type")) {
+                    "text" -> result.addAll(splitText(item.optString("text")))
+                    "image" -> {
+                        val path = item.optString("path")
+                        if (path.isNotBlank() && File(path).isFile) result.add(WidgetRow("image", path))
+                    }
+                }
+            }
+            result
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun splitText(text: String): List<WidgetRow> {
         if (text.isBlank()) return emptyList()
-        val result = mutableListOf<String>()
-        val paragraphBuffer = StringBuilder()
+        val result = mutableListOf<WidgetRow>()
+        val paragraph = StringBuilder()
         val maxChars = 420
 
         fun flush() {
-            if (paragraphBuffer.isNotEmpty()) {
-                result.add(paragraphBuffer.toString().trim())
-                paragraphBuffer.clear()
-            }
+            val value = paragraph.toString().trim()
+            if (value.isNotEmpty()) result.add(WidgetRow("text", value))
+            paragraph.clear()
         }
 
         text.lines().forEach { line ->
             if (line.isBlank()) {
                 flush()
-                result.add("")
                 return@forEach
             }
             var remaining = line.trim()
@@ -51,31 +79,59 @@ private class QuoteRemoteViewsFactory(
                 if (cut < maxChars / 2) cut = maxChars
                 val part = remaining.substring(0, cut).trim()
                 if (part.isNotEmpty()) {
-                    if (paragraphBuffer.isNotEmpty()) flush()
-                    result.add(part)
+                    if (paragraph.isNotEmpty()) flush()
+                    result.add(WidgetRow("text", part))
                 }
                 remaining = remaining.substring(cut).trim()
             }
-            if (paragraphBuffer.isNotEmpty()) paragraphBuffer.append('\n')
-            paragraphBuffer.append(remaining)
-            if (paragraphBuffer.length >= maxChars) flush()
+            if (paragraph.isNotEmpty()) paragraph.append('\n')
+            paragraph.append(remaining)
+            if (paragraph.length >= maxChars) flush()
         }
         flush()
-        return result.filter { it.isNotEmpty() }
+        return result
     }
 
-    override fun getCount(): Int = chunks.size
+    override fun getCount(): Int = rows.size
 
     override fun getViewAt(position: Int): RemoteViews? {
-        if (position !in chunks.indices) return null
+        if (position !in rows.indices) return null
+        val row = rows[position]
         return RemoteViews(context.packageName, R.layout.widget_quote_text_row).apply {
-            setTextViewText(R.id.widget_quote_row_text, chunks[position])
+            if (row.type == "image") {
+                setViewVisibility(R.id.widget_quote_row_text, android.view.View.GONE)
+                setViewVisibility(R.id.widget_quote_row_image, android.view.View.VISIBLE)
+                decodeWidgetImage(row.value)?.let {
+                    setImageViewBitmap(R.id.widget_quote_row_image, it)
+                } ?: setViewVisibility(R.id.widget_quote_row_image, android.view.View.GONE)
+            } else {
+                setViewVisibility(R.id.widget_quote_row_image, android.view.View.GONE)
+                setViewVisibility(R.id.widget_quote_row_text, android.view.View.VISIBLE)
+                setTextViewText(R.id.widget_quote_row_text, row.value)
+            }
         }
+    }
+
+    private fun decodeWidgetImage(path: String) = try {
+        val file = File(path)
+        if (!file.isFile) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        var sampleSize = 1
+        while (bounds.outWidth / sampleSize > 900 || bounds.outHeight / sampleSize > 650) {
+            sampleSize *= 2
+        }
+        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        BitmapFactory.decodeFile(file.absolutePath, options)
+    } catch (_: Exception) {
+        null
     }
 
     override fun getLoadingView(): RemoteViews? = null
     override fun getViewTypeCount(): Int = 1
     override fun getItemId(position: Int): Long = position.toLong()
     override fun hasStableIds(): Boolean = true
-    override fun onDestroy() { chunks = emptyList() }
+    override fun onDestroy() { rows = emptyList() }
 }
