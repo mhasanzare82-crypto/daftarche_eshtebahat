@@ -1,4 +1,4 @@
-# دفترچه اشتباهات
+# دفترچه ترید
 
 نسخه مستقل برنامه دفترچه با نام و شناسه نصب متفاوت.
 
@@ -29,4 +29,4 @@ flutter build apk --release
 خروجی APK:
 `build/app/outputs/flutter-apk/app-release.apk`
 
-شناسه نصب اندروید: `com.mhasanzare82.daftarcheeshtebahat`
+شناسه نصب اندروید: `com.mhasanzare82.daftarchetrade`
