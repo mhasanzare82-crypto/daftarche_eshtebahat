@@ -281,15 +281,22 @@ class NotebookWidgetProvider : AppWidgetProvider() {
 
         private fun appendTextTokens(text: String, target: MutableList<JSONObject>) {
             if (text.isEmpty()) return
+            // Quill may split adjacent text into several Delta operations when
+            // formatting changes. Rejoin adjacent text before detecting dividers.
+            val combined = if (target.lastOrNull()?.optString("type") == "text") {
+                target.removeAt(target.lastIndex).optString("text") + text
+            } else {
+                text
+            }
             val divider = Regex("(?m)^[ \\t]*-{5,}[ \\t]*\\r?$")
             var cursor = 0
-            for (match in divider.findAll(text)) {
-                val before = text.substring(cursor, match.range.first)
+            for (match in divider.findAll(combined)) {
+                val before = combined.substring(cursor, match.range.first)
                 if (before.isNotEmpty()) target.add(JSONObject().put("type", "text").put("text", before))
                 target.add(JSONObject().put("type", "separator"))
                 cursor = match.range.last + 1
             }
-            val after = text.substring(cursor)
+            val after = combined.substring(cursor)
             if (after.isNotEmpty()) target.add(JSONObject().put("type", "text").put("text", after))
         }
 
