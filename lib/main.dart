@@ -341,6 +341,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   bool isSearchExpanded=false;
   final noteBackgroundColors=<String, int>{};
   bool globalThemeApplied = false;
+  NoteTheme? globalNoteTheme;
   static const defaultThemes=[NoteTheme('یاسی',0xFFEDE7F6),NoteTheme('آبی',0xFFE3F2FD),NoteTheme('سبز',0xFFE8F5E9),NoteTheme('صورتی',0xFFFCE4EC),NoteTheme('هلویی',0xFFFFEAD5)];
 
   @override
@@ -468,6 +469,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       final loadedPageDisplayMode = await repository.loadPageDisplayMode();
       final loadedSmartQuoteCardEnabled = await repository.loadSmartQuoteCardEnabled();
       final loadedGlobalThemeApplied = await repository.loadGlobalThemeApplied();
+      final loadedGlobalNoteTheme = await repository.loadGlobalNoteTheme();
       notes.addAll(loadedNotes);
       _assignRandomFeaturedQuote(loadedNotes);
       themes.addAll(loadedThemes);
@@ -480,6 +482,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       pageDisplayMode = loadedPageDisplayMode;
       showSmartQuoteCard = loadedSmartQuoteCardEnabled;
       globalThemeApplied = loadedGlobalThemeApplied;
+      globalNoteTheme = loadedGlobalNoteTheme;
       textColorPalette.addAll(loadedTextColorPalette);
       for (final entry in customFonts.entries) {
         try {
@@ -1027,16 +1030,34 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     return RichText(text: TextSpan(style: TextStyle(fontSize: 16, height: 1.45, color: textColor, fontFamily: fontFamily, fontWeight: FontWeight.w600), children: spans));
   }
 
+  NoteTheme _defaultThemeForNewNote() {
+    if (globalThemeApplied) {
+      if (globalNoteTheme != null) return globalNoteTheme!;
+      if (notes.isNotEmpty) {
+        final firstNote = notes.first;
+        return NoteTheme(
+          'تم سراسری',
+          firstNote.themeColor,
+          firstNote.themeTextColor,
+          firstNote.themeFontFamily,
+        );
+      }
+    }
+
+    final availableThemes = themes
+        .where((theme) => randomThemeNames.contains(theme.name))
+        .toList();
+    final themePool = availableThemes.isEmpty
+        ? (themes.isEmpty ? defaultThemes : themes)
+        : availableThemes;
+    return themePool[Random().nextInt(themePool.length)];
+  }
+
   Future<void> edit({Note? note, String? searchQuery, String? folderId}) async {
-    final availableThemes = themes.where((theme) => randomThemeNames.contains(theme.name)).toList();
-    final themePool = availableThemes.isEmpty ? (themes.isEmpty ? defaultThemes : themes) : availableThemes;
-    final selected=note==null?themePool[Random().nextInt(themePool.length)]:NoteTheme('فعلی',note.themeColor,note.themeTextColor,note.themeFontFamily);
-    const builtInFonts = ['sans-serif'];
-    final availableFonts = {...builtInFonts, ...customFonts.keys}.toList();
-    final selectedFont = note == null
-        ? availableFonts[Random().nextInt(availableFonts.length)]
-        : selected.fontFamily;
-    final initialTheme = NoteTheme(selected.name, selected.backgroundColor, selected.textColor, selectedFont);
+    final selected = note == null
+        ? _defaultThemeForNewNote()
+        : NoteTheme('فعلی', note.themeColor, note.themeTextColor, note.themeFontFamily);
+    final initialTheme = selected;
     final result=await Navigator.push<Note>(context,MaterialPageRoute(builder:(_)=>EditorPage(note:note,searchQuery:searchQuery,themes:themes,customFonts:customFonts.keys.toList(),previousTitles:notes.map((item)=>item.title.trim()).where((value)=>value.isNotEmpty).toSet().toList(),existingNotes:List<Note>.of(notes),initialTheme:initialTheme,initialFolderId:note?.folderId??folderId??selectedFolderId,backgroundColorOverride:note == null ? null : _backgroundColorFor(note),pageDisplayMode:pageDisplayMode,onAutoSave:(draft) async { if(!mounted)return; setState(() { final i=notes.indexWhere((n)=>n.id==draft.id); if(i<0){notes.add(draft);}else{notes[i]=draft;} }); await persist(); },onShowNoteMenu:(draft,onSave)=>showNoteMenu(draft,onSave:onSave))));
     if(result==null){_refreshFeaturedNote();return;}
     setState(() { final i=notes.indexWhere((n)=>n.id==result.id); if(i<0){notes.add(result);}else{notes[i]=result;} if(featuredNote?.id==result.id)featuredNote=result; });
@@ -1242,6 +1263,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
 
     final random = Random();
     globalThemeApplied = !randomize;
+    globalNoteTheme = randomize ? null : selectedTheme;
     setState(() {
       for (var i = 0; i < notes.length; i++) {
         final note = notes[i];
@@ -1266,6 +1288,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       }
     });
     await repository.saveGlobalThemeApplied(globalThemeApplied);
+    await repository.saveGlobalNoteTheme(globalNoteTheme);
     await persist();
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1939,12 +1962,15 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       // In this RTL page, startFloat anchors the action group to the
       // physical right edge. The first child is therefore the rightmost one.
       floatingActionButtonLocation: FloatingActionButtonLocation.startFloat,
-      floatingActionButton: Row(
+      floatingActionButton: Padding(
+        padding: const EdgeInsets.only(right: 10, bottom: 10),
+        child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Transform.scale(
             scale: 1.12,
-            child: FloatingActionButton(
+            child: ClipOval(
+              child: FloatingActionButton(
               heroTag: 'randomFeaturedNote',
               backgroundColor: Theme.of(context).colorScheme.primary,
               foregroundColor: Theme.of(context).colorScheme.onPrimary,
@@ -1952,12 +1978,14 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
               onPressed: notes.isEmpty ? null : _refreshFeaturedNote,
               tooltip: 'نمایش عنوان تصادفی بعدی',
               child: const Icon(Icons.shuffle_rounded, size: 34),
+              ),
             ),
           ),
           const SizedBox(width: 12),
           Transform.scale(
             scale: 1.12,
-            child: FloatingActionButton(
+            child: ClipOval(
+              child: FloatingActionButton(
               heroTag: 'newNote',
               backgroundColor: Theme.of(context).colorScheme.primary,
               foregroundColor: Theme.of(context).colorScheme.onPrimary,
@@ -1965,9 +1993,11 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
               onPressed: () => edit(),
               tooltip: 'یادداشت جدید',
               child: const Icon(Icons.add_rounded, size: 38),
+              ),
             ),
           ),
         ],
+        ),
       ),
       body:SafeArea(child:Column(children:[
         Padding(
