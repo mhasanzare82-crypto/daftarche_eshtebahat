@@ -3954,29 +3954,44 @@ class FullWidthNoteImageEmbedBuilder extends quill.EmbedBuilder {
 
   @override
   Widget build(BuildContext context, quill.EmbedContext embedContext) {
-    const imageWidth = 1080.0;
     final imagePath = embedContext.node.value.data;
     final imageFile = imagePath is String ? File(imagePath) : null;
-    final image = imageFile != null && imageFile.existsSync()
-        ? Image.file(
-            imageFile,
-            width: imageWidth,
-            fit: BoxFit.contain,
-            errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
-          )
-        : const SizedBox.shrink();
 
-    return OverflowBox(
-      alignment: Alignment.center,
-      minWidth: imageWidth,
-      maxWidth: imageWidth,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onImageTap == null
-            ? null
-            : () => onImageTap!(context, embedContext),
-        child: image,
-      ),
+    // 1080 is the target source/decode width, not a logical screen width.
+    // The rendered widget must obey the actual editor constraints.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final displayWidth = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        if (imageFile == null || !imageFile.existsSync()) {
+          return SizedBox(
+            width: displayWidth,
+            child: const Center(
+              child: Icon(Icons.broken_image_outlined, semanticLabel: 'تصویر پیدا نشد'),
+            ),
+          );
+        }
+
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onImageTap == null
+              ? null
+              : () => onImageTap!(context, embedContext),
+          child: Image.file(
+            imageFile,
+            width: displayWidth,
+            cacheWidth: 1080,
+            fit: BoxFit.contain,
+            errorBuilder: (context, error, stackTrace) => SizedBox(
+              width: displayWidth,
+              child: const Center(
+                child: Icon(Icons.broken_image_outlined, semanticLabel: 'بارگذاری تصویر ناموفق بود'),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
