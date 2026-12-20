@@ -3733,7 +3733,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                           sigmaY: editorBackgroundBlur * 0.24,
                         ),
                         child: Opacity(
-                          opacity: (editorBackgroundOpacity / 100).clamp(0.0, 1.0),
+                          opacity: (editorBackgroundOpacity / 100).clamp(0.0, 1.0).toDouble(),
                           child: ColorFiltered(
                             colorFilter: ColorFilter.mode(
                               Colors.black.withValues(alpha: 0.12),
