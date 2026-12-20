@@ -112,21 +112,28 @@ private class QuoteRemoteViewsFactory(
         }
     }
 
-    private fun decodeWidgetImage(path: String) = try {
-        val file = File(path)
-        if (!file.isFile) return null
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.absolutePath, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-
-        var sampleSize = 1
-        while (bounds.outWidth / sampleSize > 900 || bounds.outHeight / sampleSize > 650) {
-            sampleSize *= 2
+    private fun decodeWidgetImage(path: String): android.graphics.Bitmap? {
+        return try {
+            val file = File(path)
+            if (!file.isFile) {
+                null
+            } else {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.absolutePath, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                    null
+                } else {
+                    var sampleSize = 1
+                    while (bounds.outWidth / sampleSize > 900 || bounds.outHeight / sampleSize > 650) {
+                        sampleSize *= 2
+                    }
+                    val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                    BitmapFactory.decodeFile(file.absolutePath, options)
+                }
+            }
+        } catch (_: Exception) {
+            null
         }
-        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-        BitmapFactory.decodeFile(file.absolutePath, options)
-    } catch (_: Exception) {
-        null
     }
 
     override fun getLoadingView(): RemoteViews? = null
