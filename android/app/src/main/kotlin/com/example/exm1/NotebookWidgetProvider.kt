@@ -16,6 +16,7 @@ class NotebookWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         if (intent.action == ACTION_RANDOMIZE) {
+            context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE).edit().remove(PINNED_TOPIC_ID).apply()
             chooseRandomQuote(context)
             refreshAll(context)
         }
@@ -34,6 +35,7 @@ class NotebookWidgetProvider : AppWidgetProvider() {
         private const val SELECTION_ID = "smart_quote_widget_note_id"
         private const val SELECTION_TITLE = "smart_quote_widget_title"
         private const val SELECTION_TEXT = "smart_quote_widget_text"
+        private const val PINNED_TOPIC_ID = "smart_quote_widget_pinned_topic_id"
         private const val ACTION_RANDOMIZE = "com.mhasanzare82.daftarcheeshtebahat.SMART_QUOTE_RANDOMIZE"
         private const val QUILL_MARKER = "__quill_note_v1__"
         private const val LEGACY_MARKER = "__rich_note_v1__"
@@ -50,6 +52,10 @@ class NotebookWidgetProvider : AppWidgetProvider() {
         private fun updateOne(context: Context, manager: AppWidgetManager, widgetId: Int) {
             val prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
             val notes = parseArray(prefs.getString(NOTES_KEY, "[]"))
+            val pinnedTopicId = prefs.getString(PINNED_TOPIC_ID, null)
+            if (pinnedTopicId != null && !showSpecificTopic(context, pinnedTopicId)) {
+                prefs.edit().remove(PINNED_TOPIC_ID).apply()
+            }
             val selectedId = prefs.getString(SELECTION_ID, null)
             val eligibleIds = eligibleNotes(prefs, notes).map { it.optString("id") }.toSet()
             val selectedStillEligible = selectedId != null && eligibleIds.contains(selectedId)
@@ -84,7 +90,7 @@ class NotebookWidgetProvider : AppWidgetProvider() {
             manager.updateAppWidget(widgetId, views)
         }
 
-        private fun chooseRandomQuote(context: Context) {
+        fun chooseRandomQuote(context: Context) {
             val prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
             val allNotes = parseArray(prefs.getString(NOTES_KEY, "[]"))
             val notes = eligibleNotes(prefs, allNotes)
@@ -111,6 +117,24 @@ class NotebookWidgetProvider : AppWidgetProvider() {
                 .putString(SELECTION_TITLE, chosen.title)
                 .putString(SELECTION_TEXT, chosen.text)
                 .apply()
+        }
+
+        fun showSpecificTopic(context: Context, noteId: String): Boolean {
+            val prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+            val allNotes = parseArray(prefs.getString(NOTES_KEY, "[]"))
+            val note = (0 until allNotes.length()).mapNotNull { allNotes.optJSONObject(it) }
+                .firstOrNull { it.optString("id") == noteId } ?: return false
+            val title = note.optString("title").trim().ifBlank { "بدون موضوع" }
+            val segments = extractSegments(note.optString("body"))
+            if (segments.isEmpty()) return false
+            prefs.edit()
+                .putString(PINNED_TOPIC_ID, noteId)
+                .putString(SELECTION_ID, noteId)
+                .putString(SELECTION_TITLE, title)
+                .putString(SELECTION_TEXT, segments.random())
+                .apply()
+            refreshAll(context)
+            return true
         }
 
         private fun eligibleNotes(prefs: android.content.SharedPreferences, allNotes: JSONArray): List<JSONObject> {
