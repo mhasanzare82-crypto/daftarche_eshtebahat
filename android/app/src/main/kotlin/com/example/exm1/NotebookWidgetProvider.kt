@@ -70,6 +70,15 @@ class NotebookWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_quote_title, title)
             views.setTextViewText(R.id.widget_quote_text, text)
             views.setOnClickPendingIntent(
+                R.id.widget_topic_button,
+                PendingIntent.getActivity(
+                    context,
+                    71003,
+                    Intent(context, WidgetTopicPickerActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
+            views.setOnClickPendingIntent(
                 R.id.widget_random_button,
                 PendingIntent.getBroadcast(
                     context,
