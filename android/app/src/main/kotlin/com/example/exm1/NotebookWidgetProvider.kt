@@ -252,15 +252,16 @@ class NotebookWidgetProvider : AppWidgetProvider() {
 
             for (token in tokens) {
                 if (token.optString("type") == "separator") {
-                    finishSegment()
+                    if (foundSeparator) finishSegment() else current.clear()
                     foundSeparator = true
                 } else {
                     current.add(token)
                 }
             }
-            finishSegment()
-
-            if (foundSeparator) return result
+            if (foundSeparator) {
+                finishSegment()
+                return result
+            }
 
             // Preserve the historical first-line preview when there is no divider.
             val preview = JSONArray()
