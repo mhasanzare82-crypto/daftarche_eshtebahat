@@ -27,6 +27,12 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".WidgetTopicPickerActivity"
+            android:exported="false"
+            android:label="انتخاب موضوع"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+
+        <activity
             android:name=".QuickNoteActivity"
             android:exported="false"
             android:label="یادداشت سریع"
