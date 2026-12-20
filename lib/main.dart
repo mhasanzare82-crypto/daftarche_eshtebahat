@@ -3971,7 +3971,6 @@ class FullWidthNoteImageEmbedBuilder extends quill.EmbedBuilder {
 
   @override
   Widget build(BuildContext context, quill.EmbedContext embedContext) {
-    final mediaQuery = MediaQuery.of(context);
     const availableWidth = 1080.0;
     final image = QuillEditorImageEmbedBuilder(config: config).build(
       context,
