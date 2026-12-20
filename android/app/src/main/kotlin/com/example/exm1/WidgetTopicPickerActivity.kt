@@ -80,7 +80,7 @@ class WidgetTopicPickerActivity : Activity() {
                 override fun afterTextChanged(s: Editable?) = Unit
             })
         }
-        searchRow.addView(searchField, Linear(1))
+        searchRow.addView(searchField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         root.addView(searchRow, Linear(48))
         
         val modeRow = LinearLayout(this).apply {
@@ -103,7 +103,7 @@ class WidgetTopicPickerActivity : Activity() {
                 renderList()
             }
         }
-        modeRow.addView(modeLabel, Linear(1))
+        modeRow.addView(modeLabel, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         modeRow.addView(modeSwitch, matchWrap())
         root.addView(modeRow, matchWrap())
 
