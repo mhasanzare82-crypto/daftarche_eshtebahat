@@ -2754,6 +2754,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
             title: const Text('انتخاب تم یادداشت'),
             content: SizedBox(
               width: double.maxFinite,
+              height: MediaQuery.sizeOf(dialogContext).height * 0.62,
               child: ListView(
                 shrinkWrap: true,
                 children: [
