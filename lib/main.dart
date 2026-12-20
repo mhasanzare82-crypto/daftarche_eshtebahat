@@ -3933,16 +3933,8 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
 List<quill.EmbedBuilder> _noteEditorEmbedBuilders({
   Future<void> Function(BuildContext, quill.EmbedContext)? onImageTap,
 }) {
-  final imageConfig = QuillEditorImageEmbedConfig(
-    imageProviderBuilder: (context, imageUrl) {
-      final local = File(imageUrl);
-      return local.existsSync() ? FileImage(local) : null;
-    },
-  );
-
   return [
     FullWidthNoteImageEmbedBuilder(
-      config: imageConfig,
       onImageTap: onImageTap,
     ),
     ...FlutterQuillEmbeds.editorBuilders().where(
@@ -3956,11 +3948,9 @@ List<quill.EmbedBuilder> _noteEditorEmbedBuilders({
 /// horizontal padding applied to ordinary text by QuillEditorConfig.
 class FullWidthNoteImageEmbedBuilder extends quill.EmbedBuilder {
   const FullWidthNoteImageEmbedBuilder({
-    required this.config,
     this.onImageTap,
   });
 
-  final QuillEditorImageEmbedConfig config;
   final Future<void> Function(BuildContext, quill.EmbedContext)? onImageTap;
 
   @override
@@ -3971,16 +3961,22 @@ class FullWidthNoteImageEmbedBuilder extends quill.EmbedBuilder {
 
   @override
   Widget build(BuildContext context, quill.EmbedContext embedContext) {
-    const availableWidth = 1080.0;
-    final image = QuillEditorImageEmbedBuilder(config: config).build(
-      context,
-      embedContext,
-    );
+    const imageWidth = 1080.0;
+    final imagePath = embedContext.node.value.data;
+    final imageFile = imagePath is String ? File(imagePath) : null;
+    final image = imageFile != null && imageFile.existsSync()
+        ? Image.file(
+            imageFile,
+            width: imageWidth,
+            fit: BoxFit.contain,
+            errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
+          )
+        : const SizedBox.shrink();
 
     return OverflowBox(
       alignment: Alignment.center,
-      minWidth: availableWidth,
-      maxWidth: availableWidth,
+      minWidth: imageWidth,
+      maxWidth: imageWidth,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onImageTap == null
