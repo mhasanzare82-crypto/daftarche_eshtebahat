@@ -28,6 +28,9 @@ class NotebookWidgetProvider : AppWidgetProvider() {
     companion object {
         private const val PREFS_FILE = "FlutterSharedPreferences"
         private const val NOTES_KEY = "flutter.notebook_notes"
+        private const val SELECTED_NOTE_IDS_KEY = "flutter.notebook_widget_selected_note_ids"
+        private const val SELECTED_FOLDER_IDS_KEY = "flutter.notebook_widget_selected_folder_ids"
+        private const val SELECTION_CONFIGURED_KEY = "flutter.notebook_widget_selection_configured"
         private const val SELECTION_ID = "smart_quote_widget_note_id"
         private const val SELECTION_TITLE = "smart_quote_widget_title"
         private const val SELECTION_TEXT = "smart_quote_widget_text"
@@ -48,10 +51,9 @@ class NotebookWidgetProvider : AppWidgetProvider() {
             val prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
             val notes = parseArray(prefs.getString(NOTES_KEY, "[]"))
             val selectedId = prefs.getString(SELECTION_ID, null)
-            val selectedStillExists = selectedId != null && (0 until notes.length()).any {
-                notes.optJSONObject(it)?.optString("id") == selectedId
-            }
-            if (!selectedStillExists) chooseRandomQuote(context)
+            val eligibleIds = eligibleNotes(prefs, notes).map { it.optString("id") }.toSet()
+            val selectedStillEligible = selectedId != null && eligibleIds.contains(selectedId)
+            if (!selectedStillEligible) chooseRandomQuote(context)
 
             val current = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
             val title = current.getString(SELECTION_TITLE, null) ?: "باکس هوشمند"
@@ -84,7 +86,8 @@ class NotebookWidgetProvider : AppWidgetProvider() {
 
         private fun chooseRandomQuote(context: Context) {
             val prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
-            val notes = parseArray(prefs.getString(NOTES_KEY, "[]"))
+            val allNotes = parseArray(prefs.getString(NOTES_KEY, "[]"))
+            val notes = eligibleNotes(prefs, allNotes)
             val grouped = linkedMapOf<String, MutableList<QuoteCandidate>>()
             for (index in 0 until notes.length()) {
                 val note = notes.optJSONObject(index) ?: continue
@@ -108,6 +111,36 @@ class NotebookWidgetProvider : AppWidgetProvider() {
                 .putString(SELECTION_TITLE, chosen.title)
                 .putString(SELECTION_TEXT, chosen.text)
                 .apply()
+        }
+
+        private fun eligibleNotes(prefs: android.content.SharedPreferences, allNotes: JSONArray): List<JSONObject> {
+            // Before the user configures the widget, preserve the previous
+            // all-notes behavior for existing installations.
+            if (!prefs.getBoolean(SELECTION_CONFIGURED_KEY, false)) {
+                return (0 until allNotes.length()).mapNotNull { allNotes.optJSONObject(it) }
+            }
+
+            val selectedNoteIds = parseArray(
+                prefs.getString(SELECTED_NOTE_IDS_KEY, "[]")
+            ).let { array -> (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }.toSet() }
+            val selectedFolderIds = parseArray(
+                prefs.getString(SELECTED_FOLDER_IDS_KEY, "[]")
+            ).let { array -> (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }.toSet() }
+
+            if (selectedNoteIds.isEmpty() && selectedFolderIds.isEmpty()) return emptyList()
+
+            // A linked map deduplicates notes selected directly and through a folder.
+            val eligible = linkedMapOf<String, JSONObject>()
+            for (index in 0 until allNotes.length()) {
+                val note = allNotes.optJSONObject(index) ?: continue
+                val id = note.optString("id")
+                if (id.isBlank()) continue
+                val folderId = note.optString("folderId").takeIf { it.isNotBlank() && it != "null" }
+                if (selectedNoteIds.contains(id) || (folderId != null && selectedFolderIds.contains(folderId))) {
+                    eligible[id] = note
+                }
+            }
+            return eligible.values.toList()
         }
 
         private fun extractSegments(body: String): List<String> {
