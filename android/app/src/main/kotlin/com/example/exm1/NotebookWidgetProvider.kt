@@ -63,7 +63,7 @@ class NotebookWidgetProvider : AppWidgetProvider() {
                     .mapNotNull { notes.optJSONObject(it) }
                     .firstOrNull { it.optString("id") == pinnedTopicId }
                 val pinnedHasContent = pinnedNote != null &&
-                    extractSegments(pinnedNote.optString("body")).isNotEmpty()
+                    extractFullContent(pinnedNote.optString("body")).length() > 0
 
                 when {
                     !pinnedHasContent -> {
@@ -154,15 +154,16 @@ class NotebookWidgetProvider : AppWidgetProvider() {
             val note = (0 until allNotes.length()).mapNotNull { allNotes.optJSONObject(it) }
                 .firstOrNull { it.optString("id") == noteId } ?: return false
             val title = note.optString("title").trim().ifBlank { "بدون موضوع" }
-            val segments = extractSegments(note.optString("body"))
-            if (segments.isEmpty()) return false
-            val chosen = segments.random()
+            // Topic selection displays the complete note. Divider markers and
+            // horizontal rules are omitted, but content on both sides is retained.
+            val fullContent = extractFullContent(note.optString("body"))
+            if (fullContent.length() == 0) return false
             prefs.edit()
                 .putString(PINNED_TOPIC_ID, noteId)
                 .putString(SELECTION_ID, noteId)
                 .putString(SELECTION_TITLE, title)
-                .putString(SELECTION_TEXT, plainText(chosen))
-                .putString(SELECTION_CONTENT, chosen.toString())
+                .putString(SELECTION_TEXT, plainText(fullContent))
+                .putString(SELECTION_CONTENT, fullContent.toString())
                 .apply()
             if (refreshWidgets) refreshAll(context)
             return true
@@ -189,6 +190,65 @@ class NotebookWidgetProvider : AppWidgetProvider() {
                 }
             }
             return eligible.values.toList()
+        }
+
+        // Full-note mode keeps every text/image item in document order.
+        // Text dividers and Quill/legacy horizontal rules are intentionally
+        // ignored as separators rather than treated as content boundaries.
+        private fun extractFullContent(body: String): JSONArray {
+            val tokens = mutableListOf<JSONObject>()
+            try {
+                when {
+                    body.startsWith(QUILL_MARKER) -> {
+                        val operations = JSONArray(body.removePrefix(QUILL_MARKER))
+                        for (i in 0 until operations.length()) {
+                            val insert = operations.optJSONObject(i)?.opt("insert")
+                            when (insert) {
+                                is String -> appendTextTokens(insert, tokens)
+                                is JSONObject -> when {
+                                    insert.optBoolean("horizontalRule") ->
+                                        tokens.add(JSONObject().put("type", "separator"))
+                                    insert.has("image") ->
+                                        tokens.add(JSONObject().put("type", "image").put("path", insert.optString("image")))
+                                }
+                            }
+                        }
+                    }
+                    body.startsWith(LEGACY_MARKER) -> {
+                        val blocks = JSONArray(body.removePrefix(LEGACY_MARKER))
+                        for (i in 0 until blocks.length()) {
+                            val block = blocks.optJSONObject(i) ?: continue
+                            when (block.optString("type")) {
+                                "text" -> appendTextTokens(block.optString("text"), tokens)
+                                "image" -> tokens.add(JSONObject().put("type", "image").put("path", block.optString("path")))
+                                "horizontalRule", "divider", "separator" ->
+                                    tokens.add(JSONObject().put("type", "separator"))
+                            }
+                        }
+                    }
+                    else -> appendTextTokens(body, tokens)
+                }
+            } catch (_: Exception) {
+                tokens.clear()
+                appendTextTokens(body.removePrefix(QUILL_MARKER).removePrefix(LEGACY_MARKER), tokens)
+            }
+
+            val content = JSONArray()
+            for (token in tokens) {
+                when (token.optString("type")) {
+                    "text" -> {
+                        val value = token.optString("text")
+                        if (value.isNotEmpty()) {
+                            content.put(JSONObject().put("type", "text").put("text", value))
+                        }
+                    }
+                    "image" -> {
+                        if (token.optString("path").isNotBlank()) content.put(token)
+                    }
+                    // Deliberately omit divider and horizontal-rule tokens only.
+                }
+            }
+            return content
         }
 
         // Each segment is a JSON array of ordered text/image items. Dividers

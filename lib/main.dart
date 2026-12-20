@@ -25,6 +25,7 @@ import 'screens/page_display_settings_page.dart';
 import 'screens/structure_manager_page.dart';
 import 'screens/widget_settings_page.dart';
 import 'widgets/app_background_layer.dart';
+import 'widgets/note_image_embed_builder.dart';
 
 const String _quillNoteMarker = '__quill_note_v1__';
 const String _legacyRichNoteMarker = '__rich_note_v1__';
@@ -2379,7 +2380,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                                       File(path),
                                       width: 112,
                                       height: 112,
-                                      fit: BoxFit.cover,
+                                      fit: BoxFit.contain,
                                       errorBuilder: (context, error, stackTrace) => const SizedBox(
                                         width: 112,
                                         height: 112,
@@ -2652,18 +2653,11 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       'نمونه یک فونت · $family': family,
   };
 
-  double get _availableScreenWidth {
-    final views = WidgetsBinding.instance.platformDispatcher.views;
-    if (views.isEmpty) return 360;
-    final view = views.first;
-    return view.physicalSize.width / view.devicePixelRatio;
-  }
-
   quill.Document _loadDocument(String? body, List<String> legacyImages) {
     if (body != null && body.startsWith(marker)) {
       try {
         final rawDelta = jsonDecode(body.substring(marker.length)) as List;
-        final screenWidth = _availableScreenWidth;
+        const imageWidth = 1080.0;
         final normalizedDelta = rawDelta.map((rawOp) {
           final op = Map<String, dynamic>.from(rawOp as Map);
           final insert = op['insert'];
@@ -2674,7 +2668,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
             // flutter_quill_extensions reads image sizing from the CSS-like
             // "style" attribute. A numeric "width" attribute is ignored.
             // Set width only so the source aspect ratio determines the height.
-            attributes['style'] = 'width: ${screenWidth}px;';
+            attributes['style'] = 'width: ${imageWidth}px;';
             op['attributes'] = attributes;
           }
           return op;
@@ -2906,40 +2900,91 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   }
 
   Future<void> addImage() async {
-    final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
-    if (picked == null) return;
-    final dir = await getApplicationDocumentsDirectory();
-    final folder = Directory('${dir.path}/notebook_images');
-    if (!await folder.exists()) await folder.create(recursive: true);
-    final ext = picked.path.contains('.') ? picked.path.substring(picked.path.lastIndexOf('.')) : '.jpg';
-    final originalPath = '${folder.path}/${DateTime.now().microsecondsSinceEpoch}$ext';
-    await File(picked.path).copy(originalPath);
-    if (!mounted) return;
+    try {
+      final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+      if (picked == null) return;
 
-    // Open the drawing canvas immediately after choosing a photo. The user can
-    // save an annotated copy or insert the untouched original.
-    final selectedPath = await Navigator.push<String>(
-      context,
-      MaterialPageRoute(builder: (_) => DrawingPage(imagePath: originalPath)),
+      final documentsDirectory = await getApplicationDocumentsDirectory();
+      final imageDirectory = Directory('${documentsDirectory.path}/notebook_images');
+      if (!await imageDirectory.exists()) {
+        await imageDirectory.create(recursive: true);
+      }
+
+      final extension = picked.path.contains('.')
+          ? picked.path.substring(picked.path.lastIndexOf('.'))
+          : '.jpg';
+      final originalPath =
+          '${imageDirectory.path}/${DateTime.now().microsecondsSinceEpoch}$extension';
+      await File(picked.path).copy(originalPath);
+      if (!mounted) return;
+
+      final selectedPath = await Navigator.push<String>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => DrawingPage(imagePath: originalPath),
+        ),
+      );
+      if (!mounted || selectedPath == null || selectedPath.isEmpty) return;
+
+      final insertOffset = controller.selection.extentOffset
+          .clamp(0, controller.document.length - 1)
+          .toInt();
+      final imageDelta = delta.Delta()
+        ..retain(insertOffset)
+        ..insert({'image': selectedPath})
+        ..insert(String.fromCharCode(10));
+
+      controller.document.compose(imageDelta, quill.ChangeSource.local);
+      controller.updateSelection(
+        TextSelection.collapsed(offset: insertOffset + 2),
+        quill.ChangeSource.local,
+      );
+    } catch (error, stackTrace) {
+      debugPrint('Adding note image failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('افزودن تصویر ناموفق بود: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _editEmbeddedImage(
+    BuildContext imageContext,
+    quill.EmbedContext embedContext,
+  ) async {
+    final imagePath = embedContext.node.value.data;
+    if (imagePath is! String || imagePath.isEmpty) {
+      if (mounted && imageContext.mounted) {
+        ScaffoldMessenger.of(imageContext).showSnackBar(
+          const SnackBar(content: Text('فایل تصویر برای ویرایش پیدا نشد.')),
+        );
+      }
+      return;
+    }
+
+    final imageExists = await File(imagePath).exists();
+    if (!mounted || !imageContext.mounted) return;
+    if (!imageExists) {
+      ScaffoldMessenger.of(imageContext).showSnackBar(
+        const SnackBar(content: Text('فایل تصویر برای ویرایش پیدا نشد.')),
+      );
+      return;
+    }
+
+    final editedPath = await Navigator.push<String>(
+      imageContext,
+      MaterialPageRoute(builder: (_) => DrawingPage(imagePath: imagePath)),
     );
-    if (!mounted || selectedPath == null) return;
-    final index = controller.selection.extentOffset.clamp(0, controller.document.length - 1);
-    // flutter_quill_extensions reads image dimensions from its CSS-like
-    // "style" attribute. Use the full logical screen width and leave height
-    // unset so the image keeps its original aspect ratio.
-    final imageWidth = MediaQuery.sizeOf(context).width;
-    final imageDelta = delta.Delta()
-      ..retain(index)
-      ..insert(
-        {'image': selectedPath},
-        {'style': 'width: ${imageWidth}px;'},
-      )
-      ..insert('\n');
-    controller.document.compose(imageDelta, quill.ChangeSource.local);
-    controller.updateSelection(
-      TextSelection.collapsed(offset: index + 2),
-      quill.ChangeSource.local,
-    );
+    if (!mounted || editedPath == null || editedPath == imagePath) return;
+
+    // Replace exactly the tapped embed; the original file remains untouched.
+    final replacement = delta.Delta()
+      ..retain(embedContext.node.documentOffset)
+      ..delete(1)
+      ..insert({'image': editedPath});
+    controller.document.compose(replacement, quill.ChangeSource.local);
   }
 
   void insertHorizontalRule() {
@@ -3826,17 +3871,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                         config: quill.QuillEditorConfig(
                           padding: EdgeInsets.all(editorPageMargin),
                           placeholder: 'تایپ را آغاز کنید ...',
-                          embedBuilders: [
-                            ...FlutterQuillEmbeds.editorBuilders(
-                              imageEmbedConfig: QuillEditorImageEmbedConfig(
-                                imageProviderBuilder: (context, imageUrl) {
-                                  final local = File(imageUrl);
-                                  return local.existsSync() ? FileImage(local) : null;
-                                },
-                              ),
-                            ),
-                            const HorizontalRuleEmbedBuilder(),
-                          ],
+                          embedBuilders: _noteEditorEmbedBuilders(onImageTap: _editEmbeddedImage),
                         ),
                       ),
                     ),
@@ -3846,17 +3881,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                     config: quill.QuillEditorConfig(
                       padding: EdgeInsets.all(editorPageMargin),
                       placeholder: 'تایپ را آغاز کنید ...',
-                      embedBuilders: [
-                        ...FlutterQuillEmbeds.editorBuilders(
-                          imageEmbedConfig: QuillEditorImageEmbedConfig(
-                            imageProviderBuilder: (context, imageUrl) {
-                              final local = File(imageUrl);
-                              return local.existsSync() ? FileImage(local) : null;
-                            },
-                          ),
-                        ),
-                        const HorizontalRuleEmbedBuilder(),
-                      ],
+                      embedBuilders: _noteEditorEmbedBuilders(onImageTap: _editEmbeddedImage),
                     ),
                   ),
           ),
@@ -3911,6 +3936,18 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
 }
 
 
+
+List<quill.EmbedBuilder> _noteEditorEmbedBuilders({
+  Future<void> Function(BuildContext, quill.EmbedContext)? onImageTap,
+}) {
+  return [
+    NoteImageEmbedBuilder(onImageTap: onImageTap),
+    ...FlutterQuillEmbeds.editorBuilders().where(
+      (builder) => builder.key != 'image',
+    ),
+    const HorizontalRuleEmbedBuilder(),
+  ];
+}
 
 class HorizontalRuleEmbedBuilder extends quill.EmbedBuilder {
   const HorizontalRuleEmbedBuilder();
