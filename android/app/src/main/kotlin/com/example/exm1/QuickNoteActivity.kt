@@ -127,7 +127,7 @@ class QuickNoteActivity : Activity() {
                     if (candidate.optString("title").trim() == targetTitle.trim()) index else null
                 }
                 if (matchingNotes.size > 1) {
-                    Toast.makeText(this, "چند نوشته با این عنوان وجود دارد؛ برای جلوگیری از تغییر نوشته اشتباه، ذخیره انجام نشد.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "چند نوشته با این عنوان وجود دارد؛ برای جلوگیری از تغییر نوشته ناخواسته، ذخیره انجام نشد.", Toast.LENGTH_LONG).show()
                     onFinished()
                     return
                 }
