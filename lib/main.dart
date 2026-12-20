@@ -2900,33 +2900,54 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   }
 
   Future<void> addImage() async {
-    final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
-    if (picked == null) return;
-    final dir = await getApplicationDocumentsDirectory();
-    final folder = Directory('${dir.path}/notebook_images');
-    if (!await folder.exists()) await folder.create(recursive: true);
-    final ext = picked.path.contains('.') ? picked.path.substring(picked.path.lastIndexOf('.')) : '.jpg';
-    final originalPath = '${folder.path}/${DateTime.now().microsecondsSinceEpoch}$ext';
-    await File(picked.path).copy(originalPath);
-    if (!mounted) return;
+    try {
+      final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+      if (picked == null) return;
 
-    // Keep the original file and insert either its untouched version or a
-    // separately saved drawing produced by the drawing screen.
-    final selectedPath = await Navigator.push<String>(
-      context,
-      MaterialPageRoute(builder: (_) => DrawingPage(imagePath: originalPath)),
-    );
-    if (!mounted || selectedPath == null) return;
-    final index = controller.selection.extentOffset.clamp(0, controller.document.length - 1);
-    final imageDelta = delta.Delta()
-      ..retain(index)
-      ..insert({'image': selectedPath})
-      ..insert(String.fromCharCode(10));
-    controller.document.compose(imageDelta, quill.ChangeSource.local);
-    controller.updateSelection(
-      TextSelection.collapsed(offset: index + 2),
-      quill.ChangeSource.local,
-    );
+      final documentsDirectory = await getApplicationDocumentsDirectory();
+      final imageDirectory = Directory('${documentsDirectory.path}/notebook_images');
+      if (!await imageDirectory.exists()) {
+        await imageDirectory.create(recursive: true);
+      }
+
+      final extension = picked.path.contains('.')
+          ? picked.path.substring(picked.path.lastIndexOf('.'))
+          : '.jpg';
+      final originalPath =
+          '${imageDirectory.path}/${DateTime.now().microsecondsSinceEpoch}$extension';
+      await File(picked.path).copy(originalPath);
+      if (!mounted) return;
+
+      final selectedPath = await Navigator.push<String>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => DrawingPage(imagePath: originalPath),
+        ),
+      );
+      if (!mounted || selectedPath == null || selectedPath.isEmpty) return;
+
+      final insertOffset = controller.selection.extentOffset
+          .clamp(0, controller.document.length - 1)
+          .toInt();
+      final imageDelta = delta.Delta()
+        ..retain(insertOffset)
+        ..insert({'image': selectedPath})
+        ..insert(String.fromCharCode(10));
+
+      controller.document.compose(imageDelta, quill.ChangeSource.local);
+      controller.updateSelection(
+        TextSelection.collapsed(offset: insertOffset + 2),
+        quill.ChangeSource.local,
+      );
+    } catch (error, stackTrace) {
+      debugPrint('Adding note image failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('افزودن تصویر ناموفق بود: $error')),
+        );
+      }
+    }
   }
 
   Future<void> _editEmbeddedImage(
