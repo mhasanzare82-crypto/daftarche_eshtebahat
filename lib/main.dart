@@ -623,7 +623,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     setState((){folders.add(folder);selectedFolderId=folder.id;showUnfiledOnly=false;showAllNotes=false;showPinnedOnly=false;});
     await persistFolders();
   }
-  Future<void> moveNote(Note note) async {
+  Future<Note?> moveNote(Note note) async {
     final folderScrollController = ScrollController();
     final destination = await showDialog<String?>(
       context: context,
@@ -688,20 +688,33 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     );
     folderScrollController.dispose();
 
-    if (destination == null) return;
+    if (destination == null) return null;
     final id = destination.isEmpty ? null : destination;
+    Note? movedNote;
     setState(() {
       final i = notes.indexWhere((n) => n.id == note.id);
       if (i >= 0) {
         final n = notes[i];
-        notes[i] = Note(
-          n.id, n.title, n.body, n.updated, List.of(n.images),
+        movedNote = Note(
+          n.id, n.title, n.body, DateTime.now(), List.of(n.images),
           n.themeColor, n.themeTextColor, n.themeFontFamily, id,
           List.of(n.audios), n.backgroundImagePath,
         );
+        notes[i] = movedNote!;
+        if (featuredNote?.id == n.id) featuredNote = movedNote;
       }
     });
+    if (movedNote == null) return null;
     await persist();
+    if (mounted) {
+      final destinationName = id == null
+          ? 'بدون پوشه'
+          : folders.where((folder) => folder.id == id).map((folder) => folder.name).firstOrNull ?? 'پوشه انتخاب‌شده';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('یادداشت به «$destinationName» منتقل شد.')),
+      );
+    }
+    return movedNote;
   }
   Future<void> manageFolders() async {
     await showDialog<void>(
@@ -1142,7 +1155,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         ? _defaultThemeForNewNote()
         : NoteTheme('فعلی', note.themeColor, note.themeTextColor, note.themeFontFamily);
     final initialTheme = selected;
-    final result=await Navigator.push<Note>(context,MaterialPageRoute(builder:(_)=>EditorPage(note:note,searchQuery:searchQuery,themes:themes,customFonts:customFonts.keys.toList(),previousTitles:notes.map((item)=>item.title.trim()).where((value)=>value.isNotEmpty).toSet().toList(),existingNotes:List<Note>.of(notes),initialTheme:initialTheme,initialFolderId:note?.folderId??folderId??selectedFolderId,backgroundColorOverride:note == null ? null : _backgroundColorFor(note),pageDisplayMode:pageDisplayMode,previousTitlePickerEnabled:previousTitlePickerEnabled,widgetCustomTitles:widgetCustomTitles,onAutoSave:(draft) async { if(!mounted)return; setState(() { final i=notes.indexWhere((n)=>n.id==draft.id); if(i<0){notes.add(draft);}else{notes[i]=draft;} }); await persist(); },onAppendComplete:(sourceNoteId,targetNoteId) async { if(!mounted || sourceNoteId==targetNoteId)return; setState(() { notes.removeWhere((n)=>n.id==sourceNoteId); pinnedNoteIds.remove(sourceNoteId); if(featuredNote?.id==sourceNoteId)featuredNote=null; }); await persist(); await persistPinnedNotes(); _refreshFeaturedNote(); },onShowNoteMenu:(draft,onSave,onEdit,anchorContext)=>showNoteMenu(draft,onSave:onSave,onEdit:onEdit,anchorContext:anchorContext))));
+    final result=await Navigator.push<Note>(context,MaterialPageRoute(builder:(_)=>EditorPage(note:note,searchQuery:searchQuery,themes:themes,customFonts:customFonts.keys.toList(),previousTitles:notes.map((item)=>item.title.trim()).where((value)=>value.isNotEmpty).toSet().toList(),existingNotes:List<Note>.of(notes),initialTheme:initialTheme,initialFolderId:note?.folderId??folderId??selectedFolderId,backgroundColorOverride:note == null ? null : _backgroundColorFor(note),pageDisplayMode:pageDisplayMode,previousTitlePickerEnabled:previousTitlePickerEnabled,widgetCustomTitles:widgetCustomTitles,onAutoSave:(draft) async { if(!mounted)return; setState(() { final i=notes.indexWhere((n)=>n.id==draft.id); if(i<0){notes.add(draft);}else{notes[i]=draft;} }); await persist(); },onAppendComplete:(sourceNoteId,targetNoteId) async { if(!mounted || sourceNoteId==targetNoteId)return; setState(() { notes.removeWhere((n)=>n.id==sourceNoteId); pinnedNoteIds.remove(sourceNoteId); if(featuredNote?.id==sourceNoteId)featuredNote=null; }); await persist(); await persistPinnedNotes(); _refreshFeaturedNote(); },onMoveNote:moveNote,onShowNoteMenu:(draft,onSave,onEdit,onMove,anchorContext)=>showNoteMenu(draft,onSave:onSave,onEdit:onEdit,onMove:onMove,anchorContext:anchorContext))));
     if(result==null){_refreshFeaturedNote();return;}
     setState(() { final i=notes.indexWhere((n)=>n.id==result.id); if(i<0){notes.add(result);}else{notes[i]=result;} if(featuredNote?.id==result.id)featuredNote=result; });
     await persist();
@@ -2008,6 +2021,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     Note note, {
     Future<void> Function()? onSave,
     VoidCallback? onEdit,
+    Future<Note?> Function(Note note)? onMove,
     required BuildContext anchorContext,
   }) async {
     final overlay = Overlay.of(anchorContext).context.findRenderObject() as RenderBox;
@@ -2098,7 +2112,11 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         changeNoteTheme(note);
         break;
       case 'move':
-        await moveNote(note);
+        if (onMove != null) {
+          await onMove(note);
+        } else {
+          await moveNote(note);
+        }
         break;
       case 'delete':
         await remove(note);
@@ -2813,7 +2831,8 @@ class EditorPage extends StatefulWidget {
   final String? searchQuery;
   final Future<void> Function(Note note) onAutoSave;
   final Future<void> Function(String sourceNoteId, String targetNoteId) onAppendComplete;
-  final void Function(Note note, Future<void> Function()? onSave, VoidCallback? onEdit, BuildContext anchorContext) onShowNoteMenu;
+  final Future<Note?> Function(Note note) onMoveNote;
+  final void Function(Note note, Future<void> Function()? onSave, VoidCallback? onEdit, Future<Note?> Function(Note note)? onMove, BuildContext anchorContext) onShowNoteMenu;
   final List<NoteTheme> themes;
   final List<String> customFonts;
   final List<String> previousTitles;
@@ -2824,7 +2843,7 @@ class EditorPage extends StatefulWidget {
   final int? backgroundColorOverride;
   final String pageDisplayMode;
   final bool previousTitlePickerEnabled;
-  const EditorPage({super.key,this.note,this.searchQuery,required this.themes,required this.customFonts,required this.previousTitles,required this.widgetCustomTitles,required this.existingNotes,required this.initialTheme,required this.onAutoSave,required this.onAppendComplete,required this.onShowNoteMenu, this.initialFolderId, this.backgroundColorOverride, this.pageDisplayMode = 'scroll', this.previousTitlePickerEnabled = true});
+  const EditorPage({super.key,this.note,this.searchQuery,required this.themes,required this.customFonts,required this.previousTitles,required this.widgetCustomTitles,required this.existingNotes,required this.initialTheme,required this.onAutoSave,required this.onAppendComplete,required this.onMoveNote,required this.onShowNoteMenu, this.initialFolderId, this.backgroundColorOverride, this.pageDisplayMode = 'scroll', this.previousTitlePickerEnabled = true});
   @override
   State<EditorPage> createState()=>_EditorPageState();
 }
@@ -4128,6 +4147,13 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                   draft,
                   isEditing ? save : null,
                   isEditing ? null : _enableEditing,
+                  isEditing ? (draft) async {
+                    final moved = await widget.onMoveNote(draft);
+                    if (moved != null && mounted) {
+                      setState(() => folderId = moved.folderId);
+                    }
+                    return moved;
+                  } : null,
                   menuAnchorContext,
                 );
               }
