@@ -4169,7 +4169,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                         shrinkWrap: true,
                         padding: EdgeInsets.zero,
                         itemCount: matches.length > 5 ? 5 : matches.length,
-                        separatorBuilder: (_, __) => Divider(height: 1, color: Theme.of(context).dividerColor),
+                        separatorBuilder: (_, _) => Divider(height: 1, color: Theme.of(context).dividerColor),
                         itemBuilder: (context, index) => ListTile(
                           dense: true,
                           visualDensity: VisualDensity.compact,
