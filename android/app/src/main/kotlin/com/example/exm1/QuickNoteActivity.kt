@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.content.Context
@@ -202,19 +203,105 @@ class QuickNoteActivity : Activity() {
 
     private fun showPreviousTitlePicker() {
         val titles = loadPreviousTitles()
-        val options = listOf("بدون انتخاب عنوان") + titles
-        val currentIndex = selectedTitle?.let { options.indexOf(it) } ?: 0
-        AlertDialog.Builder(this)
-            .setTitle("انتخاب عنوان")
-            .setSingleChoiceItems(options.toTypedArray(), currentIndex) { dialog, which ->
-                selectedTitle = if (which == 0) null else options[which]
-                titleSelector.text = selectedTitle?.let { "عنوان: $it" } ?: "انتخاب یا ایجاد عنوان (اختیاری)"
-                dialog.dismiss()
-            }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+        val searchInput = EditText(this).apply {
+            hint = "جست‌وجو در موضوعات..."
+            textSize = 15f
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setBackgroundColor(Color.rgb(245, 247, 249))
+        }
+        content.addView(searchInput, LinearLayout.LayoutParams(-1, dp(48)))
+
+        val scroll = android.widget.ScrollView(this)
+        val results = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        scroll.addView(results)
+        content.addView(scroll, LinearLayout.LayoutParams(-1, dp(300)).apply {
+            topMargin = dp(8)
+        })
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("انتخاب موضوع")
+            .setView(content)
             .setPositiveButton("＋ عنوان جدید") { _, _ -> showCreateTitleDialog() }
             .setNegativeButton("انصراف", null)
-            .show()
+            .create()
+
+        fun renderResults(rawQuery: String) {
+            results.removeAllViews()
+            val normalizedQuery = normalizeTitleSearch(rawQuery)
+            val matchingTitles = titles.filter {
+                normalizedQuery.isBlank() || normalizeTitleSearch(it).contains(normalizedQuery)
+            }
+            val options: List<String?> = if (normalizedQuery.isBlank()) {
+                listOf(null) + matchingTitles
+            } else {
+                matchingTitles
+            }
+            if (options.isEmpty()) {
+                results.addView(TextView(this).apply {
+                    text = "موضوعی با این عبارت پیدا نشد."
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.GRAY)
+                    setPadding(0, dp(22), 0, dp(22))
+                }, LinearLayout.LayoutParams(-1, -2))
+                return
+            }
+            options.forEach { title ->
+                val isSelected = title == selectedTitle
+                val row = TextView(this).apply {
+                    text = when {
+                        title == null -> (if (isSelected) "✓  " else "") + "بدون انتخاب عنوان"
+                        isSelected -> "✓  $title"
+                        else -> title
+                    }
+                    textSize = 15f
+                    gravity = Gravity.CENTER_VERTICAL or Gravity.RIGHT
+                    setTextColor(Color.rgb(40, 48, 58))
+                    setPadding(dp(12), dp(13), dp(12), dp(13))
+                    setBackgroundColor(
+                        if (isSelected) Color.rgb(232, 240, 248) else Color.WHITE
+                    )
+                    setOnClickListener {
+                        selectedTitle = title
+                        titleSelector.text = selectedTitle?.let { "عنوان: $it" }
+                            ?: "انتخاب یا ایجاد عنوان (اختیاری)"
+                        dialog.dismiss()
+                    }
+                }
+                results.addView(row, LinearLayout.LayoutParams(-1, -2))
+                results.addView(View(this).apply {
+                    setBackgroundColor(Color.rgb(235, 237, 240))
+                }, LinearLayout.LayoutParams(-1, dp(1)))
+            }
+        }
+
+        searchInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                renderResults(s?.toString().orEmpty())
+            }
+            override fun afterTextChanged(s: android.text.Editable?) = Unit
+        })
+        renderResults("")
+        dialog.show()
     }
+
+    private fun normalizeTitleSearch(value: String): String =
+        value.trim()
+            .lowercase(Locale.ROOT)
+            .replace('ي', 'ی')
+            .replace('ك', 'ک')
+            .replace("\u0640", "")
+            .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
 
     private fun showCreateTitleDialog() {
         val titleInput = EditText(this).apply {
