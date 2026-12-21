@@ -24,6 +24,9 @@ class NotebookWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        val prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+        if (cachedGroups(prefs) == null) rebuildCandidateCache(context)
+        reconcileSelectionAfterSourceChange(context)
         ids.forEach { id -> updateOne(context, manager, id) }
     }
 
@@ -133,7 +136,7 @@ class NotebookWidgetProvider : AppWidgetProvider() {
             val cache = JSONArray()
             grouped.forEach { (title, items) ->
                 val itemArray = JSONArray()
-                items.forEach(itemArray::put)
+                items.forEach { itemArray.put(it) }
                 cache.put(JSONObject().put("title", title).put("items", itemArray))
             }
             prefs.edit().putString(CANDIDATE_CACHE_KEY, cache.toString()).apply()
