@@ -2647,7 +2647,7 @@ class _FolderManagerDialogState extends State<FolderManagerDialog> {
 
   Future<void> _create() async {
     final name = await _askName(title: 'ایجاد پوشه');
-    if (name == null) return;
+    if (!mounted || name == null) return;
     final nameKey = _duplicateKey(name);
     if (folders.any((folder) => _duplicateKey(folder.name) == nameKey)) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -2661,7 +2661,7 @@ class _FolderManagerDialogState extends State<FolderManagerDialog> {
 
   Future<void> _rename(NoteFolder folder) async {
     final name = await _askName(title: 'تغییر نام پوشه', initial: folder.name);
-    if (name == null) return;
+    if (!mounted || name == null) return;
     final nameKey = _duplicateKey(name);
     if (folders.any((item) => item.id != folder.id && _duplicateKey(item.name) == nameKey)) {
       ScaffoldMessenger.of(context).showSnackBar(
