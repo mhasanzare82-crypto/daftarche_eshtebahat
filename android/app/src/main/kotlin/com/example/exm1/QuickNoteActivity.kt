@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.content.Context
@@ -239,8 +240,12 @@ class QuickNoteActivity : Activity() {
             val matchingTitles = titles.filter {
                 normalizedQuery.isBlank() || normalizeTitleSearch(it).contains(normalizedQuery)
             }
-            val options = listOf<String?>(null) + matchingTitles
-            if (options.size == 1) {
+            val options: List<String?> = if (normalizedQuery.isBlank()) {
+                listOf(null) + matchingTitles
+            } else {
+                matchingTitles
+            }
+            if (options.isEmpty()) {
                 results.addView(TextView(this).apply {
                     text = "موضوعی با این عبارت پیدا نشد."
                     textSize = 14f
