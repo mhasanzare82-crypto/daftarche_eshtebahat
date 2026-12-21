@@ -15,13 +15,18 @@ class NotebookWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         if (intent.action == ACTION_RANDOMIZE) {
-            context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE).edit().remove(PINNED_TOPIC_ID).apply()
+            val prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+            prefs.edit().remove(PINNED_TOPIC_ID).apply()
             chooseRandomQuote(context)
-            refreshAll(context)
+            refreshSelection(context)
+            return
         }
     }
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        val prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+        if (cachedGroups(prefs) == null) rebuildCandidateCache(context)
+        reconcileSelectionAfterSourceChange(context)
         ids.forEach { id -> updateOne(context, manager, id) }
     }
 
@@ -36,52 +41,37 @@ class NotebookWidgetProvider : AppWidgetProvider() {
         private const val SELECTION_TEXT = "smart_quote_widget_text"
         private const val SELECTION_CONTENT = "smart_quote_widget_content"
         private const val PINNED_TOPIC_ID = "smart_quote_widget_pinned_topic_id"
+        private const val CANDIDATE_CACHE_KEY = "smart_quote_widget_candidate_cache_v1"
         private const val ACTION_RANDOMIZE = "com.mhasanzare82.daftarcheeshtebahat.SMART_QUOTE_RANDOMIZE"
         private const val QUILL_MARKER = "__quill_note_v1__"
         private const val LEGACY_MARKER = "__rich_note_v1__"
 
-        private data class QuoteCandidate(
-            val noteId: String,
-            val title: String,
-            val content: JSONArray,
-            val text: String
-        )
-
         fun refreshAll(context: Context) {
+            rebuildCandidateCache(context)
+            reconcileSelectionAfterSourceChange(context)
+
             val manager = AppWidgetManager.getInstance(context)
             val component = ComponentName(context, NotebookWidgetProvider::class.java)
             manager.getAppWidgetIds(component).forEach { updateOne(context, manager, it) }
         }
 
+        private fun refreshSelection(context: Context) {
+            val manager = AppWidgetManager.getInstance(context)
+            val component = ComponentName(context, NotebookWidgetProvider::class.java)
+            manager.getAppWidgetIds(component).forEach { widgetId ->
+                val prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+                val title = prefs.getString(SELECTION_TITLE, null) ?: "باکس هوشمند"
+                val partialViews = RemoteViews(context.packageName, R.layout.notebook_widget).apply {
+                    setTextViewText(R.id.widget_quote_title, title)
+                }
+                manager.partiallyUpdateAppWidget(widgetId, partialViews)
+                manager.notifyAppWidgetViewDataChanged(widgetId, R.id.widget_quote_list)
+            }
+        }
+
         private fun updateOne(context: Context, manager: AppWidgetManager, widgetId: Int) {
             val prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
-            val notes = parseArray(prefs.getString(NOTES_KEY, "[]"))
-            val pinnedTopicId = prefs.getString(PINNED_TOPIC_ID, null)
-            if (pinnedTopicId != null) {
-                val pinnedNote = (0 until notes.length())
-                    .asSequence()
-                    .mapNotNull { notes.optJSONObject(it) }
-                    .firstOrNull { it.optString("id") == pinnedTopicId }
-                val pinnedHasContent = pinnedNote != null &&
-                    extractFullContent(pinnedNote.optString("body")).length() > 0
-
-                when {
-                    !pinnedHasContent -> {
-                        prefs.edit().remove(PINNED_TOPIC_ID).apply()
-                        chooseRandomQuote(context)
-                    }
-                    prefs.getString(SELECTION_ID, null) != pinnedTopicId -> {
-                        showSpecificTopic(context, pinnedTopicId, refreshWidgets = false)
-                    }
-                }
-            } else {
-                val selectedId = prefs.getString(SELECTION_ID, null)
-                val eligibleIds = eligibleNotes(prefs, notes).map { it.optString("id") }.toSet()
-                if (selectedId == null || !eligibleIds.contains(selectedId)) chooseRandomQuote(context)
-            }
-
-            val current = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
-            val title = current.getString(SELECTION_TITLE, null) ?: "باکس هوشمند"
+            val title = prefs.getString(SELECTION_TITLE, null) ?: "باکس هوشمند"
             val views = RemoteViews(context.packageName, R.layout.notebook_widget)
             views.setTextViewText(R.id.widget_quote_title, title)
             val adapterIntent = Intent(context, NotebookWidgetRemoteViewsService::class.java).apply {
@@ -112,21 +102,92 @@ class NotebookWidgetProvider : AppWidgetProvider() {
             manager.notifyAppWidgetViewDataChanged(widgetId, R.id.widget_quote_list)
         }
 
-        fun chooseRandomQuote(context: Context) {
+        private fun rebuildCandidateCache(context: Context) {
             val prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
-            val allNotes = parseArray(prefs.getString(NOTES_KEY, "[]"))
-            val notes = eligibleNotes(prefs, allNotes)
-            val grouped = linkedMapOf<String, MutableList<QuoteCandidate>>()
-            for (note in notes) {
+            val notes = parseArray(prefs.getString(NOTES_KEY, "[]"))
+            val grouped = linkedMapOf<String, MutableList<JSONObject>>()
+
+            for (note in eligibleNotes(prefs, notes)) {
                 val id = note.optString("id")
                 if (id.isBlank()) continue
                 val title = note.optString("title").trim().ifBlank { "بدون موضوع" }
                 val segments = extractSegments(note.optString("body"))
                 if (segments.isEmpty()) continue
-                val group = grouped.getOrPut(title) { mutableListOf() }
-                segments.forEach { group.add(QuoteCandidate(id, title, it, plainText(it))) }
+
+                val items = grouped.getOrPut(title) { mutableListOf() }
+                segments.forEach { content ->
+                    items.add(
+                        JSONObject()
+                            .put("noteId", id)
+                            .put("title", title)
+                            .put("content", content)
+                            .put("text", plainText(content))
+                    )
+                }
             }
-            if (grouped.isEmpty()) {
+
+            val cache = JSONArray()
+            grouped.forEach { (title, items) ->
+                val itemArray = JSONArray()
+                items.forEach { itemArray.put(it) }
+                cache.put(JSONObject().put("title", title).put("items", itemArray))
+            }
+            prefs.edit().putString(CANDIDATE_CACHE_KEY, cache.toString()).apply()
+        }
+
+        private fun cachedGroups(prefs: android.content.SharedPreferences): JSONArray? {
+            val raw = prefs.getString(CANDIDATE_CACHE_KEY, null) ?: return null
+            return try {
+                JSONArray(raw)
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        private fun reconcileSelectionAfterSourceChange(context: Context) {
+            val prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+            val pinnedId = prefs.getString(PINNED_TOPIC_ID, null)
+            if (!pinnedId.isNullOrBlank()) {
+                if (!showSpecificTopic(context, pinnedId, refreshWidgets = false)) {
+                    prefs.edit().remove(PINNED_TOPIC_ID).apply()
+                    chooseRandomQuote(context)
+                }
+                return
+            }
+
+            val groups = cachedGroups(prefs) ?: JSONArray()
+            val selectedId = prefs.getString(SELECTION_ID, null)
+            val selectedTitle = prefs.getString(SELECTION_TITLE, null)
+            val selectedContent = prefs.getString(SELECTION_CONTENT, null)
+            var selectionStillExists = false
+
+            for (groupIndex in 0 until groups.length()) {
+                val group = groups.optJSONObject(groupIndex) ?: continue
+                if (group.optString("title") != selectedTitle) continue
+                val items = group.optJSONArray("items") ?: continue
+                for (itemIndex in 0 until items.length()) {
+                    val item = items.optJSONObject(itemIndex) ?: continue
+                    if (item.optString("noteId") == selectedId &&
+                        item.optJSONArray("content")?.toString() == selectedContent
+                    ) {
+                        selectionStillExists = true
+                        break
+                    }
+                }
+                if (selectionStillExists) break
+            }
+            if (!selectionStillExists) chooseRandomQuote(context)
+        }
+
+        fun chooseRandomQuote(context: Context) {
+            val prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+            var groups = cachedGroups(prefs)
+            if (groups == null) {
+                rebuildCandidateCache(context)
+                groups = cachedGroups(prefs)
+            }
+
+            if (groups == null || groups.length() == 0) {
                 prefs.edit().remove(SELECTION_ID)
                     .putString(SELECTION_TITLE, "باکس هوشمند")
                     .putString(SELECTION_TEXT, "هنوز نوشته‌ای برای نمایش وجود ندارد.")
@@ -134,13 +195,31 @@ class NotebookWidgetProvider : AppWidgetProvider() {
                     .apply()
                 return
             }
-            val chosenTitle = grouped.keys.elementAt(Random.nextInt(grouped.size))
-            val chosen = grouped.getValue(chosenTitle).random()
+
+            val validGroups = (0 until groups.length())
+                .mapNotNull { groups.optJSONObject(it) }
+                .filter { (it.optJSONArray("items")?.length() ?: 0) > 0 }
+            if (validGroups.isEmpty()) {
+                prefs.edit().remove(SELECTION_ID)
+                    .putString(SELECTION_TITLE, "باکس هوشمند")
+                    .putString(SELECTION_TEXT, "هنوز نوشته‌ای برای نمایش وجود ندارد.")
+                    .putString(SELECTION_CONTENT, "[]")
+                    .apply()
+                return
+            }
+
+            // Preserve the original selection policy: choose a title group first,
+            // then choose one eligible segment within that title.
+            val chosenGroup = validGroups[Random.nextInt(validGroups.size)]
+            val items = chosenGroup.optJSONArray("items") ?: JSONArray()
+            val chosen = items.optJSONObject(Random.nextInt(items.length())) ?: return
+            val content = chosen.optJSONArray("content") ?: JSONArray()
+
             prefs.edit()
-                .putString(SELECTION_ID, chosen.noteId)
-                .putString(SELECTION_TITLE, chosen.title)
-                .putString(SELECTION_TEXT, chosen.text)
-                .putString(SELECTION_CONTENT, chosen.content.toString())
+                .putString(SELECTION_ID, chosen.optString("noteId"))
+                .putString(SELECTION_TITLE, chosen.optString("title"))
+                .putString(SELECTION_TEXT, chosen.optString("text"))
+                .putString(SELECTION_CONTENT, content.toString())
                 .apply()
         }
 
