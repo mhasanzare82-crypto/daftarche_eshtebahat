@@ -3576,7 +3576,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     }
     return Note(
       draftId, title.text.trim(), marker + jsonEncode(delta), DateTime.now(), imagePaths,
-      _activeNote?.themeColor ?? themeColor, themeTextColor, themeFontFamily, folderId, List.of(audioPaths), backgroundImagePath,
+      themeColor, themeTextColor, themeFontFamily, folderId, List.of(audioPaths), backgroundImagePath,
     );
   }
 
