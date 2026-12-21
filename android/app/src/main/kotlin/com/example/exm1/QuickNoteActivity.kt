@@ -404,9 +404,9 @@ class QuickNoteActivity : Activity() {
                                 is String -> append(insert)
                                 is JSONObject -> {
                                     if (insert.optBoolean("horizontalRule")) {
-                                        append("\\n__QUICK_NOTE_ENTRY_SEPARATOR__\\n")
+                                        append("\n__QUICK_NOTE_ENTRY_SEPARATOR__\n")
                                     } else {
-                                        append('\\n')
+                                        append('\n')
                                     }
                                 }
                             }
@@ -421,8 +421,8 @@ class QuickNoteActivity : Activity() {
                             when (block.optString("type")) {
                                 "text" -> append(block.optString("text"))
                                 "horizontalRule", "divider", "separator" ->
-                                    append("\\n__QUICK_NOTE_ENTRY_SEPARATOR__\\n")
-                                "image" -> append('\\n')
+                                    append("\n__QUICK_NOTE_ENTRY_SEPARATOR__\n")
+                                "image" -> append('\n')
                             }
                         }
                     }
