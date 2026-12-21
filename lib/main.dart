@@ -2334,14 +2334,16 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                                 ),
                               ),
                               if (menuVisible)
-                                IconButton(
-                                  tooltip: 'گزینه‌های یادداشت',
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed: () {
-                                    setState(() => _revealedNoteMenuId = null);
-                                    showNoteMenu(n);
-                                  },
-                                  icon: const Icon(Icons.more_vert),
+                                Builder(
+                                  builder: (menuAnchorContext) => IconButton(
+                                    tooltip: 'گزینه‌های یادداشت',
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () {
+                                      setState(() => _revealedNoteMenuId = null);
+                                      showNoteMenu(n, anchorContext: menuAnchorContext);
+                                    },
+                                    icon: const Icon(Icons.more_vert),
+                                  ),
                                 ),
                             ],
                           ),
