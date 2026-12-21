@@ -194,6 +194,12 @@ class NotebookRepository {
   static const _widgetSelectedFolderIdsKey = 'notebook_widget_selected_folder_ids';
   static const _widgetSelectionConfiguredKey = 'notebook_widget_selection_configured';
 
+  Future<List<String>> loadQuickNoteCustomTitles() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    return _decodeStringList(prefs.getString('quick_note_custom_titles'));
+  }
+
   Future<List<String>> loadWidgetSelectedNoteIds() async {
     final prefs = await SharedPreferences.getInstance();
     return _decodeStringList(prefs.getString(_widgetSelectedNoteIdsKey));
