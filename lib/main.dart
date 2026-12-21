@@ -90,6 +90,55 @@ String _duplicateKey(String value) => value
     .replaceAll(RegExp(r'[\u064B-\u065F\u0670]'), '')
     .replaceAll(RegExp(r'\s+'), ' ');
 
+List<String> _noteTextSegments(String body) {
+  const separator = '__DUPLICATE_NOTE_SECTION__';
+  final stream = StringBuffer();
+  if (body.startsWith(_quillNoteMarker)) {
+    try {
+      final operations = jsonDecode(body.substring(_quillNoteMarker.length)) as List;
+      for (final raw in operations) {
+        final operation = Map<String, dynamic>.from(raw as Map);
+        final insert = operation['insert'];
+        if (insert is String) {
+          stream.write(insert);
+        } else if (insert is Map && insert['horizontalRule'] == true) {
+          stream.write('\\n$separator\\n');
+        } else if (insert is Map) {
+          stream.write('\\n');
+        }
+      }
+    } catch (_) {
+      stream.write(_notePlainText(body));
+    }
+  } else if (body.startsWith(_legacyRichNoteMarker)) {
+    for (final block in _decodeNoteBlocks(body)) {
+      final type = block['type'];
+      if (type == 'text') {
+        stream.write(block['text'] as String? ?? '');
+      } else if (type == 'horizontalRule' || type == 'divider' || type == 'separator') {
+        stream.write('\\n$separator\\n');
+      } else if (type == 'image') {
+        stream.write('\\n');
+      }
+    }
+  } else {
+    stream.write(body);
+  }
+
+  return stream.toString()
+      .split(RegExp(r'^[ \\t]*-{5,}[ \\t]*\\r?$|__DUPLICATE_NOTE_SECTION__', multiLine: true))
+      .map((segment) => segment.trim())
+      .where((segment) => segment.isNotEmpty)
+      .toList();
+}
+
+bool _noteContainsExactText(String body, String normalizedText) {
+  if (normalizedText.isEmpty) return false;
+  if (_duplicateKey(_notePlainText(body)) == normalizedText) return true;
+  return _noteTextSegments(body)
+      .any((segment) => _duplicateKey(segment) == normalizedText);
+}
+
 int _noteWordCount(String body) {
   final plainText = _notePlainText(body).trim();
   if (plainText.isEmpty) return 0;
@@ -3905,7 +3954,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
         draftTextKey != originalTextKey;
     if (contentChanged && draftTextKey.isNotEmpty &&
         candidates.any((existing) =>
-            _duplicateKey(_notePlainText(existing.body)) == draftTextKey)) {
+            _noteContainsExactText(existing.body, draftTextKey))) {
       return 'این نوشته قبلاً ثبت شده است؛ متن تکراری ذخیره نمی‌شود.';
     }
 
@@ -3913,11 +3962,11 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       final appendedTextKey = _duplicateKey(controller.document.toPlainText());
       if (appendedTextKey.isNotEmpty) {
         final duplicatesAnotherNote = candidates.any((existing) =>
-            _duplicateKey(_notePlainText(existing.body)) == appendedTextKey);
-        final duplicatesDestination = _duplicateKey(
-              _notePlainText(_appendTarget!.body),
-            ) ==
-            appendedTextKey;
+            _noteContainsExactText(existing.body, appendedTextKey));
+        final duplicatesDestination = _noteContainsExactText(
+          _appendTarget!.body,
+          appendedTextKey,
+        );
         if (duplicatesAnotherNote || duplicatesDestination) {
           return 'متنی که می‌خواهی منتقل کنی قبلاً در دفترچه ثبت شده است؛ انتقال انجام نشد.';
         }
