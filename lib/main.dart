@@ -688,7 +688,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     );
     folderScrollController.dispose();
 
-    if (destination == null) return null;
+    if (!mounted || destination == null) return null;
     final id = destination.isEmpty ? null : destination;
     Note? movedNote;
     setState(() {
@@ -4286,7 +4286,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Row(children: [
-                  if (widget.previousTitlePickerEnabled)
+                  if (widget.previousTitlePickerEnabled && isEditing)
                     IconButton(
                       tooltip: 'انتخاب از عنوان‌های قبلی',
                       onPressed: widget.previousTitles.isEmpty ? null : _choosePreviousTitle,
