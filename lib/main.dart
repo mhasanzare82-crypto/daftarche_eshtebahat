@@ -4128,16 +4128,26 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                       autofocus: false,
                       style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(themeTextColor), fontFamily: themeFontFamily),
                       decoration: const InputDecoration(hintText: 'عنوان', border: InputBorder.none),
-                      onChanged: widget.previousTitlePickerEnabled
-                          ? (value) => setState(() {
-                                _titleQuery = value.trim();
-                                _showTitleSuggestions = _titleQuery.isNotEmpty && _appendTarget == null;
-                              })
-                          : null,
+                      onChanged: (value) {
+                        if (widget.previousTitlePickerEnabled) {
+                          if (_titleQuery.isNotEmpty || _showTitleSuggestions) {
+                            setState(() {
+                              _titleQuery = '';
+                              _showTitleSuggestions = false;
+                            });
+                          }
+                          return;
+                        }
+                        setState(() {
+                          _titleQuery = value.trim();
+                          _showTitleSuggestions =
+                              _titleQuery.isNotEmpty && _appendTarget == null;
+                        });
+                      },
                     ),
                   ),
                 ]),
-                if (widget.previousTitlePickerEnabled && _showTitleSuggestions && _titleQuery.isNotEmpty && _appendTarget == null)
+                if (!widget.previousTitlePickerEnabled && _showTitleSuggestions && _titleQuery.isNotEmpty && _appendTarget == null)
                   Builder(builder: (context) {
                     final query = _duplicateKey(_titleQuery);
                     final matches = widget.previousTitles
