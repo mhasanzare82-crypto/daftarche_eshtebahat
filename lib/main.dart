@@ -1142,7 +1142,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         ? _defaultThemeForNewNote()
         : NoteTheme('فعلی', note.themeColor, note.themeTextColor, note.themeFontFamily);
     final initialTheme = selected;
-    final result=await Navigator.push<Note>(context,MaterialPageRoute(builder:(_)=>EditorPage(note:note,searchQuery:searchQuery,themes:themes,customFonts:customFonts.keys.toList(),previousTitles:notes.map((item)=>item.title.trim()).where((value)=>value.isNotEmpty).toSet().toList(),existingNotes:List<Note>.of(notes),initialTheme:initialTheme,initialFolderId:note?.folderId??folderId??selectedFolderId,backgroundColorOverride:note == null ? null : _backgroundColorFor(note),pageDisplayMode:pageDisplayMode,previousTitlePickerEnabled:previousTitlePickerEnabled,widgetCustomTitles:widgetCustomTitles,onAutoSave:(draft) async { if(!mounted)return; setState(() { final i=notes.indexWhere((n)=>n.id==draft.id); if(i<0){notes.add(draft);}else{notes[i]=draft;} }); await persist(); },onAppendComplete:(sourceNoteId,targetNoteId) async { if(!mounted || sourceNoteId==targetNoteId)return; setState(() { notes.removeWhere((n)=>n.id==sourceNoteId); pinnedNoteIds.remove(sourceNoteId); if(featuredNote?.id==sourceNoteId)featuredNote=null; }); await persist(); await persistPinnedNotes(); _refreshFeaturedNote(); },onShowNoteMenu:(draft,onSave,anchorContext)=>showNoteMenu(draft,onSave:onSave,anchorContext:anchorContext))));
+    final result=await Navigator.push<Note>(context,MaterialPageRoute(builder:(_)=>EditorPage(note:note,searchQuery:searchQuery,themes:themes,customFonts:customFonts.keys.toList(),previousTitles:notes.map((item)=>item.title.trim()).where((value)=>value.isNotEmpty).toSet().toList(),existingNotes:List<Note>.of(notes),initialTheme:initialTheme,initialFolderId:note?.folderId??folderId??selectedFolderId,backgroundColorOverride:note == null ? null : _backgroundColorFor(note),pageDisplayMode:pageDisplayMode,previousTitlePickerEnabled:previousTitlePickerEnabled,widgetCustomTitles:widgetCustomTitles,onAutoSave:(draft) async { if(!mounted)return; setState(() { final i=notes.indexWhere((n)=>n.id==draft.id); if(i<0){notes.add(draft);}else{notes[i]=draft;} }); await persist(); },onAppendComplete:(sourceNoteId,targetNoteId) async { if(!mounted || sourceNoteId==targetNoteId)return; setState(() { notes.removeWhere((n)=>n.id==sourceNoteId); pinnedNoteIds.remove(sourceNoteId); if(featuredNote?.id==sourceNoteId)featuredNote=null; }); await persist(); await persistPinnedNotes(); _refreshFeaturedNote(); },onShowNoteMenu:(draft,onSave,onEdit,anchorContext)=>showNoteMenu(draft,onSave:onSave,onEdit:onEdit,anchorContext:anchorContext))));
     if(result==null){_refreshFeaturedNote();return;}
     setState(() { final i=notes.indexWhere((n)=>n.id==result.id); if(i<0){notes.add(result);}else{notes[i]=result;} if(featuredNote?.id==result.id)featuredNote=result; });
     await persist();
@@ -2007,6 +2007,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   Future<void> showNoteMenu(
     Note note, {
     Future<void> Function()? onSave,
+    VoidCallback? onEdit,
     required BuildContext anchorContext,
   }) async {
     final overlay = Overlay.of(anchorContext).context.findRenderObject() as RenderBox;
@@ -2020,6 +2021,13 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       position: RelativeRect.fromRect(anchorRect, Offset.zero & overlay.size),
       constraints: const BoxConstraints(minWidth: 184, maxWidth: 224),
       items: [
+        if (onEdit != null)
+          const PopupMenuItem<String>(
+            value: 'edit',
+            height: 38,
+            padding: EdgeInsets.symmetric(horizontal: 10),
+            child: _CompactNoteMenuItem(icon: Icons.edit_outlined, label: 'ویرایش'),
+          ),
         if (onSave != null)
           const PopupMenuItem<String>(
             value: 'save',
@@ -2071,6 +2079,9 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
 
     if (!mounted || selected == null) return;
     switch (selected) {
+      case 'edit':
+        onEdit?.call();
+        break;
       case 'save':
         await onSave?.call();
         break;
@@ -2087,10 +2098,10 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         changeNoteTheme(note);
         break;
       case 'move':
-        moveNote(note);
+        await moveNote(note);
         break;
       case 'delete':
-        remove(note);
+        await remove(note);
         break;
     }
   }
@@ -2802,7 +2813,7 @@ class EditorPage extends StatefulWidget {
   final String? searchQuery;
   final Future<void> Function(Note note) onAutoSave;
   final Future<void> Function(String sourceNoteId, String targetNoteId) onAppendComplete;
-  final void Function(Note note, Future<void> Function() onSave, BuildContext anchorContext) onShowNoteMenu;
+  final void Function(Note note, Future<void> Function()? onSave, VoidCallback? onEdit, BuildContext anchorContext) onShowNoteMenu;
   final List<NoteTheme> themes;
   final List<String> customFonts;
   final List<String> previousTitles;
@@ -2836,6 +2847,9 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   String _titleQuery = '';
   bool _showTitleSuggestions = false;
   bool _showAdditionalToolbar = false;
+  bool isEditing = false;
+  DateTime? _lastPageTapAt;
+  Offset? _lastPageTapPosition;
   double editorLineSpacing = 2.0;
   double editorPageMargin = 14.0;
   double editorBackgroundOpacity = 100.0;
@@ -2905,6 +2919,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     draftId = widget.note?.id ?? DateTime.now().microsecondsSinceEpoch.toString();
+    isEditing = widget.note == null;
     title = TextEditingController(text: widget.note?.title ?? '');
     final doc = _loadDocument(widget.note?.body, widget.note?.images ?? const []);
     audioPlayer.onPlayerComplete.listen((_) { if (mounted) setState(() => currentlyPlayingEditorAudio = null); });
@@ -2912,6 +2927,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       document: doc,
       selection: const TextSelection.collapsed(offset: 0),
     );
+    controller.readOnly = !isEditing;
     // Keep editor focus and scrolling stable across autosave-driven rebuilds.
     // QuillEditor.basic creates its own FocusNode when none is supplied.
     _editorFocusNode = FocusNode();
@@ -2934,6 +2950,41 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     folderId = widget.note?.folderId ?? widget.initialFolderId;
     backgroundImagePath = widget.note?.backgroundImagePath;
     audioPaths.addAll(widget.note?.audios ?? const []);
+  }
+
+  void _enableEditing({bool requestFocus = false}) {
+    if (!mounted || isEditing) return;
+    setState(() {
+      isEditing = true;
+      controller.readOnly = false;
+    });
+    if (requestFocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && isEditing) _editorFocusNode.requestFocus();
+      });
+    }
+  }
+
+  void _handlePagePointerUp(PointerUpEvent event) {
+    if (widget.note == null || isEditing) {
+      _lastPageTapAt = null;
+      _lastPageTapPosition = null;
+      return;
+    }
+    final now = DateTime.now();
+    final previousAt = _lastPageTapAt;
+    final previousPosition = _lastPageTapPosition;
+    if (previousAt != null &&
+        previousPosition != null &&
+        now.difference(previousAt) <= const Duration(milliseconds: 350) &&
+        (event.position - previousPosition).distance <= 40) {
+      _lastPageTapAt = null;
+      _lastPageTapPosition = null;
+      _enableEditing(requestFocus: true);
+      return;
+    }
+    _lastPageTapAt = now;
+    _lastPageTapPosition = event.position;
   }
 
   void _rebuildSearchPositions() {
@@ -3160,6 +3211,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     BuildContext imageContext,
     quill.EmbedContext embedContext,
   ) async {
+    if (!isEditing) return;
     final imagePath = embedContext.node.value.data;
     if (imagePath is! String || imagePath.isEmpty) {
       if (mounted && imageContext.mounted) {
@@ -3988,11 +4040,13 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   }
 
   void _scheduleAutoSave() {
+    if (!isEditing) return;
     _autoSaveTimer?.cancel();
     _autoSaveTimer = Timer(const Duration(milliseconds: 500), _persistDraft);
   }
 
   Future<void> _persistDraft() async {
+    if (!isEditing) return;
     _autoSaveTimer?.cancel();
     final draft = _buildNote();
     if (draft == null || _duplicateDraftError(draft) != null) return;
@@ -4030,7 +4084,15 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       // Autosave intentionally keeps the source until the user confirms Save.
       await widget.onAppendComplete(sourceNote.id, appendTarget.id);
     }
-    if (mounted) Navigator.pop(context, note);
+    if (!mounted) return;
+    setState(() {
+      isEditing = false;
+      controller.readOnly = true;
+      _showAdditionalToolbar = false;
+      _titleQuery = '';
+      _showTitleSuggestions = false;
+    });
+    FocusScope.of(context).unfocus();
   }
 
   @override
@@ -4062,7 +4124,12 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
             onPressed: () {
               final draft = _buildNote();
               if (draft != null) {
-                widget.onShowNoteMenu(draft, save, menuAnchorContext);
+                widget.onShowNoteMenu(
+                  draft,
+                  isEditing ? save : null,
+                  isEditing ? null : _enableEditing,
+                  menuAnchorContext,
+                );
               }
             },
           ),
@@ -4076,7 +4143,10 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       backgroundColor: Colors.transparent,
       body: Column(children: [
         Expanded(
-          child: Container(
+          child: Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerUp: _handlePagePointerUp,
+            child: Container(
             color: Color(themeColor),
             child: Stack(
               fit: StackFit.expand,
@@ -4124,12 +4194,12 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                   Expanded(
                     child: TextField(
                       controller: title,
-                      readOnly: _appendTarget != null,
+                      readOnly: !isEditing || _appendTarget != null,
                       autofocus: false,
                       style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(themeTextColor), fontFamily: themeFontFamily),
                       decoration: const InputDecoration(hintText: 'عنوان', border: InputBorder.none),
                       onChanged: (value) {
-                        if (widget.previousTitlePickerEnabled) {
+                        if (!widget.previousTitlePickerEnabled) {
                           if (_titleQuery.isNotEmpty || _showTitleSuggestions) {
                             setState(() {
                               _titleQuery = '';
@@ -4147,7 +4217,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                     ),
                   ),
                 ]),
-                if (!widget.previousTitlePickerEnabled && _showTitleSuggestions && _titleQuery.isNotEmpty && _appendTarget == null)
+                if (widget.previousTitlePickerEnabled && isEditing && _showTitleSuggestions && _titleQuery.isNotEmpty && _appendTarget == null)
                   Builder(builder: (context) {
                     final query = _duplicateKey(_titleQuery);
                     final matches = widget.previousTitles
@@ -4248,14 +4318,14 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                         ),
                         label: Text('پخش ویس ${i + 1}'),
                         onPressed: () => playAudio(audioPaths[i]),
-                        onDeleted: () => setState(() {
+                        onDeleted: isEditing ? () => setState(() {
                           if (currentlyPlayingEditorAudio == audioPaths[i]) {
                             audioPlayer.stop();
                             currentlyPlayingEditorAudio = null;
                           }
                           audioPaths.removeAt(i);
                           _scheduleAutoSave();
-                        }),
+                        }) : null,
                       ),
                     ),
                 ],
@@ -4264,12 +4334,13 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
         ]),
               ],
             ),
+            ),
           ),
         ),
         // The editor body is resized by Scaffold for the IME. Keeping the
         // toolbar inside that resized body docks it immediately above the
         // keyboard instead of relying on bottomNavigationBar positioning.
-        if (MediaQuery.viewInsetsOf(context).bottom > 0)
+        if (isEditing && MediaQuery.viewInsetsOf(context).bottom > 0)
           SafeArea(
             top: false,
             bottom: false,
