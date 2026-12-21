@@ -81,6 +81,15 @@ String _notePlainText(String body) {
       .trim();
 }
 
+String _duplicateKey(String value) => value
+    .trim()
+    .toLowerCase()
+    .replaceAll('ي', 'ی')
+    .replaceAll('ك', 'ک')
+    .replaceAll('\u0640', '')
+    .replaceAll(RegExp(r'[\u064B-\u065F\u0670]'), '')
+    .replaceAll(RegExp(r'\s+'), ' ');
+
 int _noteWordCount(String body) {
   final plainText = _notePlainText(body).trim();
   if (plainText.isEmpty) return 0;
@@ -549,6 +558,14 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('انصراف')),FilledButton(onPressed:()=>Navigator.pop(c,controller.text.trim()),child:const Text('ایجاد'))])));
     controller.dispose();
     if(name==null||name.trim().isEmpty)return;
+    final nameKey = _duplicateKey(name);
+    if (folders.any((folder) => _duplicateKey(folder.name) == nameKey)) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('این موضوع از قبل وجود دارد؛ نام دیگری انتخاب کن.')),
+      );
+      return;
+    }
     final folder=NoteFolder(DateTime.now().microsecondsSinceEpoch.toString(),name.trim());
     setState((){folders.add(folder);selectedFolderId=folder.id;showUnfiledOnly=false;showAllNotes=false;showPinnedOnly=false;});
     await persistFolders();
@@ -782,6 +799,14 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     );
     controller.dispose();
     if (name == null || name.isEmpty) return;
+    final nameKey = _duplicateKey(name);
+    if (folders.any((item) => item.id != folder.id && _duplicateKey(item.name) == nameKey)) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('موضوعی با این نام از قبل وجود دارد؛ تغییر نام انجام نشد.')),
+      );
+      return;
+    }
     final index = folders.indexWhere((item) => item.id == folder.id);
     if (index < 0) return;
     setState(() => folders[index] = NoteFolder(folder.id, name));
@@ -2565,6 +2590,13 @@ class _FolderManagerDialogState extends State<FolderManagerDialog> {
   Future<void> _create() async {
     final name = await _askName(title: 'ایجاد پوشه');
     if (name == null) return;
+    final nameKey = _duplicateKey(name);
+    if (folders.any((folder) => _duplicateKey(folder.name) == nameKey)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('این موضوع از قبل وجود دارد؛ نام دیگری انتخاب کن.')),
+      );
+      return;
+    }
     setState(() => folders.add(NoteFolder(DateTime.now().microsecondsSinceEpoch.toString(), name)));
     await widget.onSave(folders, deletedIds);
   }
@@ -2572,6 +2604,13 @@ class _FolderManagerDialogState extends State<FolderManagerDialog> {
   Future<void> _rename(NoteFolder folder) async {
     final name = await _askName(title: 'تغییر نام پوشه', initial: folder.name);
     if (name == null) return;
+    final nameKey = _duplicateKey(name);
+    if (folders.any((item) => item.id != folder.id && _duplicateKey(item.name) == nameKey)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('موضوعی با این نام از قبل وجود دارد؛ تغییر نام انجام نشد.')),
+      );
+      return;
+    }
     setState(() {
       final index = folders.indexWhere((f) => f.id == folder.id);
       if (index >= 0) folders[index] = NoteFolder(folder.id, name);
@@ -3829,6 +3868,40 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     );
   }
 
+  String? _duplicateDraftError(Note draft) {
+    final excludedIds = <String>{
+      if (widget.note != null) widget.note!.id,
+      if (_appendTarget != null) _appendTarget!.id,
+    };
+    final candidates = widget.existingNotes
+        .where((existing) => !excludedIds.contains(existing.id))
+        .toList();
+
+    final titleKey = _duplicateKey(draft.title);
+    final originalTitleKey = _duplicateKey(widget.note?.title ?? '');
+    final titleChanged = widget.note == null ||
+        _appendTarget != null ||
+        titleKey != originalTitleKey;
+    if (titleChanged && titleKey.isNotEmpty &&
+        candidates.any((existing) => _duplicateKey(existing.title) == titleKey)) {
+      return 'عنوان «${draft.title}» از قبل وجود دارد؛ عنوان دیگری انتخاب کن.';
+    }
+
+    final draftTextKey = _duplicateKey(_notePlainText(draft.body));
+    final originalTextKey = _duplicateKey(
+      widget.note == null ? '' : _notePlainText(widget.note!.body),
+    );
+    final contentChanged = widget.note == null ||
+        _appendTarget != null ||
+        draftTextKey != originalTextKey;
+    if (contentChanged && draftTextKey.isNotEmpty &&
+        candidates.any((existing) =>
+            _duplicateKey(_notePlainText(existing.body)) == draftTextKey)) {
+      return 'این نوشته قبلاً ثبت شده است؛ متن تکراری ذخیره نمی‌شود.';
+    }
+    return null;
+  }
+
   void _scheduleAutoSave() {
     _autoSaveTimer?.cancel();
     _autoSaveTimer = Timer(const Duration(milliseconds: 500), _persistDraft);
@@ -3837,7 +3910,8 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   Future<void> _persistDraft() async {
     _autoSaveTimer?.cancel();
     final draft = _buildNote();
-    if (draft != null) await widget.onAutoSave(draft);
+    if (draft == null || _duplicateDraftError(draft) != null) return;
+    await widget.onAutoSave(draft);
   }
 
   @override
@@ -3854,6 +3928,13 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     final note = _buildNote();
     if (note == null) {
       Navigator.pop(context);
+      return;
+    }
+    final duplicateError = _duplicateDraftError(note);
+    if (duplicateError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(duplicateError)),
+      );
       return;
     }
     await widget.onAutoSave(note);
