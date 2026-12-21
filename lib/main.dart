@@ -398,6 +398,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   bool fullCardPreview = false;
   String pageDisplayMode = 'scroll';
   bool showSmartQuoteCard = true;
+  bool previousTitlePickerEnabled = true;
   bool isSearchExpanded=false;
   final noteBackgroundColors=<String, int>{};
   bool globalThemeApplied = false;
@@ -528,6 +529,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       final loadedFullCardPreview = await repository.loadFullCardPreview();
       final loadedPageDisplayMode = await repository.loadPageDisplayMode();
       final loadedSmartQuoteCardEnabled = await repository.loadSmartQuoteCardEnabled();
+      final loadedPreviousTitlePickerEnabled = await repository.loadPreviousTitlePickerEnabled();
       final loadedGlobalThemeApplied = await repository.loadGlobalThemeApplied();
       final loadedGlobalNoteTheme = await repository.loadGlobalNoteTheme();
       notes.addAll(loadedNotes);
@@ -541,6 +543,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       fullCardPreview = loadedFullCardPreview;
       pageDisplayMode = loadedPageDisplayMode;
       showSmartQuoteCard = loadedSmartQuoteCardEnabled;
+      previousTitlePickerEnabled = loadedPreviousTitlePickerEnabled;
       globalThemeApplied = loadedGlobalThemeApplied;
       globalNoteTheme = loadedGlobalNoteTheme;
       textColorPalette.addAll(loadedTextColorPalette);
@@ -939,6 +942,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
           initialAppFontFamily:appInterfaceFontFamily.value,
           initialAppThemeName:appThemeName.value,
           initialShowSmartQuoteCard:showSmartQuoteCard,
+          initialPreviousTitlePickerEnabled:previousTitlePickerEnabled,
           initialBackgroundImagePath: appBackgroundImagePath.value,
           initialBackgroundImageOpacity: appBackgroundOpacity.value * 100,
           onAddCustomFont:() async {
@@ -957,6 +961,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         appBackgroundImagePath.value = result.backgroundImagePath;
         appBackgroundOpacity.value = result.backgroundImageOpacity.clamp(0.0, 100.0) / 100.0;
         showSmartQuoteCard = result.showSmartQuoteCard;
+        previousTitlePickerEnabled = result.previousTitlePickerEnabled;
       });
       await persistThemes();
       await repository.saveRandomThemeNames(randomThemeNames.toList());
@@ -966,6 +971,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       await repository.saveAppBackgroundImagePath(result.backgroundImagePath);
       await repository.saveAppBackgroundImageOpacity(result.backgroundImageOpacity);
       await repository.saveSmartQuoteCardEnabled(result.showSmartQuoteCard);
+      await repository.savePreviousTitlePickerEnabled(result.previousTitlePickerEnabled);
       await HomeWidgetSync.refresh();
     }
   }
@@ -1136,7 +1142,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         ? _defaultThemeForNewNote()
         : NoteTheme('فعلی', note.themeColor, note.themeTextColor, note.themeFontFamily);
     final initialTheme = selected;
-    final result=await Navigator.push<Note>(context,MaterialPageRoute(builder:(_)=>EditorPage(note:note,searchQuery:searchQuery,themes:themes,customFonts:customFonts.keys.toList(),previousTitles:notes.map((item)=>item.title.trim()).where((value)=>value.isNotEmpty).toSet().toList(),existingNotes:List<Note>.of(notes),initialTheme:initialTheme,initialFolderId:note?.folderId??folderId??selectedFolderId,backgroundColorOverride:note == null ? null : _backgroundColorFor(note),pageDisplayMode:pageDisplayMode,widgetCustomTitles:widgetCustomTitles,onAutoSave:(draft) async { if(!mounted)return; setState(() { final i=notes.indexWhere((n)=>n.id==draft.id); if(i<0){notes.add(draft);}else{notes[i]=draft;} }); await persist(); },onAppendComplete:(sourceNoteId,targetNoteId) async { if(!mounted || sourceNoteId==targetNoteId)return; setState(() { notes.removeWhere((n)=>n.id==sourceNoteId); pinnedNoteIds.remove(sourceNoteId); if(featuredNote?.id==sourceNoteId)featuredNote=null; }); await persist(); await persistPinnedNotes(); _refreshFeaturedNote(); },onShowNoteMenu:(draft,onSave,anchorContext)=>showNoteMenu(draft,onSave:onSave,anchorContext:anchorContext))));
+    final result=await Navigator.push<Note>(context,MaterialPageRoute(builder:(_)=>EditorPage(note:note,searchQuery:searchQuery,themes:themes,customFonts:customFonts.keys.toList(),previousTitles:notes.map((item)=>item.title.trim()).where((value)=>value.isNotEmpty).toSet().toList(),existingNotes:List<Note>.of(notes),initialTheme:initialTheme,initialFolderId:note?.folderId??folderId??selectedFolderId,backgroundColorOverride:note == null ? null : _backgroundColorFor(note),pageDisplayMode:pageDisplayMode,previousTitlePickerEnabled:previousTitlePickerEnabled,widgetCustomTitles:widgetCustomTitles,onAutoSave:(draft) async { if(!mounted)return; setState(() { final i=notes.indexWhere((n)=>n.id==draft.id); if(i<0){notes.add(draft);}else{notes[i]=draft;} }); await persist(); },onAppendComplete:(sourceNoteId,targetNoteId) async { if(!mounted || sourceNoteId==targetNoteId)return; setState(() { notes.removeWhere((n)=>n.id==sourceNoteId); pinnedNoteIds.remove(sourceNoteId); if(featuredNote?.id==sourceNoteId)featuredNote=null; }); await persist(); await persistPinnedNotes(); _refreshFeaturedNote(); },onShowNoteMenu:(draft,onSave,anchorContext)=>showNoteMenu(draft,onSave:onSave,anchorContext:anchorContext))));
     if(result==null){_refreshFeaturedNote();return;}
     setState(() { final i=notes.indexWhere((n)=>n.id==result.id); if(i<0){notes.add(result);}else{notes[i]=result;} if(featuredNote?.id==result.id)featuredNote=result; });
     await persist();
