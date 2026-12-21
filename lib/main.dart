@@ -2885,7 +2885,8 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   late final quill.QuillController controller;
   late final FocusNode _editorFocusNode;
   late final ScrollController _editorScrollController;
-  late final String draftId;
+  late String draftId;
+  Note? _activeNote;
   Timer? _autoSaveTimer;
   final AudioRecorder recorder = AudioRecorder();
   final AudioPlayer audioPlayer = AudioPlayer();
@@ -2969,10 +2970,11 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    draftId = widget.note?.id ?? DateTime.now().microsecondsSinceEpoch.toString();
-    isEditing = widget.note == null;
-    title = TextEditingController(text: widget.note?.title ?? '');
-    final doc = _loadDocument(widget.note?.body, widget.note?.images ?? const []);
+    _activeNote = widget.note;
+    draftId = _activeNote?.id ?? DateTime.now().microsecondsSinceEpoch.toString();
+    isEditing = _activeNote == null;
+    title = TextEditingController(text: _activeNote?.title ?? '');
+    final doc = _loadDocument(_activeNote?.body, _activeNote?.images ?? const []);
     audioPlayer.onPlayerComplete.listen((_) { if (mounted) setState(() => currentlyPlayingEditorAudio = null); });
     controller = quill.QuillController(
       document: doc,
@@ -2984,7 +2986,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     _editorFocusNode = FocusNode();
     _editorScrollController = ScrollController();
     _loadGlobalEditorSettings();
-    if (widget.note == null) {
+    if (_activeNote == null) {
       controller.formatSelection(quill.Attribute.fromKeyValue('size', '20'));
     }
     _rebuildSearchPositions();
@@ -2995,12 +2997,12 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     }
     title.addListener(_scheduleAutoSave);
     controller.addListener(_scheduleAutoSave);
-    themeColor = widget.backgroundColorOverride ?? widget.note?.themeColor ?? widget.initialTheme.backgroundColor;
-    themeTextColor = widget.note?.themeTextColor ?? widget.initialTheme.textColor;
-    themeFontFamily = widget.note?.themeFontFamily ?? widget.initialTheme.fontFamily;
-    folderId = widget.note?.folderId ?? widget.initialFolderId;
-    backgroundImagePath = widget.note?.backgroundImagePath;
-    audioPaths.addAll(widget.note?.audios ?? const []);
+    themeColor = widget.backgroundColorOverride ?? _activeNote?.themeColor ?? widget.initialTheme.backgroundColor;
+    themeTextColor = _activeNote?.themeTextColor ?? widget.initialTheme.textColor;
+    themeFontFamily = _activeNote?.themeFontFamily ?? widget.initialTheme.fontFamily;
+    folderId = _activeNote?.folderId ?? widget.initialFolderId;
+    backgroundImagePath = _activeNote?.backgroundImagePath;
+    audioPaths.addAll(_activeNote?.audios ?? const []);
   }
 
   void _enableEditing({bool requestFocus = true}) {
@@ -3017,7 +3019,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   }
 
   void _handlePagePointerUp(PointerUpEvent event) {
-    if (widget.note == null || isEditing) {
+    if (_activeNote == null || isEditing) {
       _lastPageTapAt = null;
       _lastPageTapPosition = null;
       return;
@@ -3449,7 +3451,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       );
       return;
     }
-    if (widget.note?.id == matchingNotes.single.id) {
+    if (_activeNote?.id == matchingNotes.single.id) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('این یادداشت همین حالا باز است؛ برای جلوگیری از تکرار، عنوان دیگری انتخاب کن.')),
       );
@@ -3564,7 +3566,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       );
     }
 
-    if (widget.note == null && title.text.trim().isEmpty && plain.isEmpty && !hasContent && audioPaths.isEmpty && backgroundImagePath == null) return null;
+    if (_activeNote == null && title.text.trim().isEmpty && plain.isEmpty && !hasContent && audioPaths.isEmpty && backgroundImagePath == null) return null;
     final imagePaths = <String>[];
     for (final op in delta) {
       if (op['insert'] is Map) {
@@ -3574,7 +3576,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     }
     return Note(
       draftId, title.text.trim(), marker + jsonEncode(delta), DateTime.now(), imagePaths,
-      widget.note?.themeColor ?? themeColor, themeTextColor, themeFontFamily, folderId, List.of(audioPaths), backgroundImagePath,
+      _activeNote?.themeColor ?? themeColor, themeTextColor, themeFontFamily, folderId, List.of(audioPaths), backgroundImagePath,
     );
   }
 
@@ -4038,7 +4040,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
 
   String? _duplicateDraftError(Note draft) {
     final excludedIds = <String>{
-      if (widget.note != null) widget.note!.id,
+      if (_activeNote != null) _activeNote!.id,
       if (_appendTarget != null) _appendTarget!.id,
     };
     final candidates = widget.existingNotes
@@ -4046,8 +4048,8 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
         .toList();
 
     final titleKey = _duplicateKey(draft.title);
-    final originalTitleKey = _duplicateKey(widget.note?.title ?? '');
-    final titleChanged = widget.note == null ||
+    final originalTitleKey = _duplicateKey(_activeNote?.title ?? '');
+    final titleChanged = _activeNote == null ||
         _appendTarget != null ||
         titleKey != originalTitleKey;
     final matchesWidgetCustomTitle = widget.widgetCustomTitles.any((existingTitle) =>
@@ -4062,9 +4064,9 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
 
     final draftTextKey = _duplicateKey(_notePlainText(draft.body));
     final originalTextKey = _duplicateKey(
-      widget.note == null ? '' : _notePlainText(widget.note!.body),
+      _activeNote == null ? '' : _notePlainText(_activeNote!.body),
     );
-    final contentChanged = widget.note == null ||
+    final contentChanged = _activeNote == null ||
         _appendTarget != null ||
         draftTextKey != originalTextKey;
     if (contentChanged && draftTextKey.isNotEmpty &&
@@ -4128,7 +4130,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       return;
     }
     await widget.onAutoSave(note);
-    final sourceNote = widget.note;
+    final sourceNote = _activeNote;
     final appendTarget = _appendTarget;
     if (sourceNote != null && appendTarget != null && sourceNote.id != appendTarget.id) {
       // Complete the move only after the destination has been persisted.
@@ -4137,12 +4139,33 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     }
     if (!mounted) return;
     setState(() {
+      _activeNote = note;
+      draftId = note.id;
+      _appendTarget = null;
       isEditing = false;
       controller.readOnly = true;
+      themeColor = note.themeColor;
+      themeTextColor = note.themeTextColor;
+      themeFontFamily = note.themeFontFamily;
+      folderId = note.folderId;
+      backgroundImagePath = note.backgroundImagePath;
       _showAdditionalToolbar = false;
       _titleQuery = '';
       _showTitleSuggestions = false;
     });
+    title.value = TextEditingValue(
+      text: note.title,
+      selection: TextSelection.collapsed(offset: note.title.length),
+    );
+    controller.document = _loadDocument(note.body, note.images);
+    controller.updateSelection(
+      const TextSelection.collapsed(offset: 0),
+      quill.ChangeSource.local,
+    );
+    audioPaths
+      ..clear()
+      ..addAll(note.audios);
+    _autoSaveTimer?.cancel();
     FocusScope.of(context).unfocus();
   }
 
@@ -4188,7 +4211,14 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                   },
                   (draft) async {
                     final deleted = await widget.onDeleteNote(draft);
-                    if (deleted && mounted) Navigator.pop(context);
+                    if (deleted && mounted) {
+                      _autoSaveTimer?.cancel();
+                      setState(() {
+                        isEditing = false;
+                        controller.readOnly = true;
+                      });
+                      Navigator.pop(context);
+                    }
                     return deleted;
                   },
                   (theme) {
@@ -4294,7 +4324,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                     final query = _duplicateKey(_titleQuery);
                     final matches = widget.previousTitles
                         .where((value) => value.trim().isNotEmpty)
-                        .where((value) => widget.note == null || _duplicateKey(value) != _duplicateKey(widget.note!.title))
+                        .where((value) => _activeNote == null || _duplicateKey(value) != _duplicateKey(_activeNote!.title))
                         .where((value) => _duplicateKey(value).contains(query))
                         .toSet()
                         .toList()
