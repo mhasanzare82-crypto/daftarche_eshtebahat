@@ -3479,10 +3479,16 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       );
       return;
     }
+    final target = matchingNotes.single;
     setState(() {
-      _appendTarget = matchingNotes.single;
+      _appendTarget = target;
       _titleQuery = '';
       _showTitleSuggestions = false;
+      folderId = target.folderId;
+      themeColor = target.themeColor;
+      themeTextColor = target.themeTextColor;
+      themeFontFamily = target.themeFontFamily;
+      backgroundImagePath = target.backgroundImagePath;
     });
     title.value = TextEditingValue(
       text: selectedTitle,
@@ -3579,12 +3585,12 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
         marker + jsonEncode(mergedDelta),
         DateTime.now(),
         allImages,
-        target.themeColor,
-        target.themeTextColor,
-        target.themeFontFamily,
-        target.folderId,
+        themeColor,
+        themeTextColor,
+        themeFontFamily,
+        folderId,
         allAudios,
-        target.backgroundImagePath,
+        backgroundImagePath,
       );
     }
 
