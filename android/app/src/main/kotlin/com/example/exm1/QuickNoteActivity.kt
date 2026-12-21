@@ -326,6 +326,7 @@ class QuickNoteActivity : Activity() {
             .replace('ي', 'ی')
             .replace('ك', 'ک')
             .replace("\u0640", "")
+            .replace("\u200c", "")
             .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
 
     private fun showCreateTitleDialog() {
@@ -387,6 +388,7 @@ class QuickNoteActivity : Activity() {
             .replace('ي', 'ی')
             .replace('ك', 'ک')
             .replace("\u0640", "")
+            .replace("\u200c", "")
             .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
             .replace(Regex("\\s+"), " ")
 
