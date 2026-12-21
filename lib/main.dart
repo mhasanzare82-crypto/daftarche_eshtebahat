@@ -1068,7 +1068,8 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   void _startNoteHold(Note note) {
     _noteHoldTimer?.cancel();
     _noteHoldTriggered = false;
-    _noteHoldTimer = Timer(const Duration(seconds: 1), () {
+    // Avoid interpreting a slightly slow ordinary tap as a long press.
+    _noteHoldTimer = Timer(const Duration(milliseconds: 1500), () {
       if (!mounted || _selectionMode) return;
       _noteHoldTriggered = true;
       setState(() => _revealedNoteMenuId = note.id);
@@ -2720,6 +2721,8 @@ class EditorPage extends StatefulWidget {
 class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   late final TextEditingController title;
   late final quill.QuillController controller;
+  late final FocusNode _editorFocusNode;
+  late final ScrollController _editorScrollController;
   late final String draftId;
   Timer? _autoSaveTimer;
   final AudioRecorder recorder = AudioRecorder();
@@ -2807,6 +2810,10 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       document: doc,
       selection: const TextSelection.collapsed(offset: 0),
     );
+    // Keep editor focus and scrolling stable across autosave-driven rebuilds.
+    // QuillEditor.basic creates its own FocusNode when none is supplied.
+    _editorFocusNode = FocusNode();
+    _editorScrollController = ScrollController();
     _loadGlobalEditorSettings();
     if (widget.note == null) {
       controller.formatSelection(quill.Attribute.fromKeyValue('size', '20'));
@@ -3860,6 +3867,8 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     title.removeListener(_scheduleAutoSave);
     controller.removeListener(_scheduleAutoSave);
     title.dispose();
+    _editorFocusNode.dispose();
+    _editorScrollController.dispose();
     recorder.dispose();
     audioPlayer.dispose();
     controller.dispose();
@@ -3966,9 +3975,14 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                       ),
                       child: quill.QuillEditor.basic(
                         controller: controller,
+                        focusNode: _editorFocusNode,
+                        scrollController: _editorScrollController,
                         config: quill.QuillEditorConfig(
                           padding: EdgeInsets.all(editorPageMargin),
                           placeholder: 'تایپ را آغاز کنید ...',
+                          autoFocus: false,
+                          enableInteractiveSelection: true,
+                          enableSelectionToolbar: true,
                           embedBuilders: _noteEditorEmbedBuilders(onImageTap: _editEmbeddedImage),
                         ),
                       ),
@@ -3976,9 +3990,14 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                   )
                 : quill.QuillEditor.basic(
                     controller: controller,
+                    focusNode: _editorFocusNode,
+                    scrollController: _editorScrollController,
                     config: quill.QuillEditorConfig(
                       padding: EdgeInsets.all(editorPageMargin),
                       placeholder: 'تایپ را آغاز کنید ...',
+                      autoFocus: false,
+                      enableInteractiveSelection: true,
+                      enableSelectionToolbar: true,
                       embedBuilders: _noteEditorEmbedBuilders(onImageTap: _editEmbeddedImage),
                     ),
                   ),
