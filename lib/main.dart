@@ -3899,6 +3899,21 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
             _duplicateKey(_notePlainText(existing.body)) == draftTextKey)) {
       return 'این نوشته قبلاً ثبت شده است؛ متن تکراری ذخیره نمی‌شود.';
     }
+
+    if (_appendTarget != null) {
+      final appendedTextKey = _duplicateKey(controller.document.toPlainText());
+      if (appendedTextKey.isNotEmpty) {
+        final duplicatesAnotherNote = candidates.any((existing) =>
+            _duplicateKey(_notePlainText(existing.body)) == appendedTextKey);
+        final duplicatesDestination = _duplicateKey(
+              _notePlainText(_appendTarget!.body),
+            ) ==
+            appendedTextKey;
+        if (duplicatesAnotherNote || duplicatesDestination) {
+          return 'متنی که می‌خواهی منتقل کنی قبلاً در دفترچه ثبت شده است؛ انتقال انجام نشد.';
+        }
+      }
+    }
     return null;
   }
 
