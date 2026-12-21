@@ -122,10 +122,35 @@ class QuickNoteActivity : Activity() {
             }
 
             val targetTitle = selectedTitle
+            val duplicateWriting = (0 until notes.length()).any { index ->
+                val candidate = notes.optJSONObject(index) ?: return@any false
+                containsDuplicateEntry(candidate.optString("body"), body)
+            }
+            if (duplicateWriting) {
+                Toast.makeText(this, "این نوشته قبلاً ثبت شده است؛ متن تکراری ذخیره نمی‌شود.", Toast.LENGTH_LONG).show()
+                onFinished()
+                return
+            }
+
+            if (targetTitle == null && widgetNote == null) {
+                val reservedTitleExists = (0 until notes.length()).any { index ->
+                    val candidate = notes.optJSONObject(index) ?: return@any false
+                    candidate.optString("id") != widgetNoteId &&
+                        normalizeDuplicateText(candidate.optString("title")) ==
+                        normalizeDuplicateText("یادداشت‌های ویجت")
+                }
+                if (reservedTitleExists) {
+                    Toast.makeText(this, "عنوان «یادداشت‌های ویجت» از قبل وجود دارد؛ ذخیره انجام نشد.", Toast.LENGTH_LONG).show()
+                    onFinished()
+                    return
+                }
+            }
+
             if (targetTitle != null) {
                 val matchingNotes = (0 until notes.length()).mapNotNull { index ->
                     val candidate = notes.optJSONObject(index) ?: return@mapNotNull null
-                    if (candidate.optString("title").trim() == targetTitle.trim()) index else null
+                    if (normalizeDuplicateText(candidate.optString("title")) ==
+                        normalizeDuplicateText(targetTitle)) index else null
                 }
                 if (matchingNotes.size > 1) {
                     Toast.makeText(this, "چند نوشته با این عنوان وجود دارد؛ برای جلوگیری از تغییر نوشته اشتباه، ذخیره انجام نشد.", Toast.LENGTH_LONG).show()
@@ -323,14 +348,12 @@ class QuickNoteActivity : Activity() {
                     titleInput.error = "عنوان را وارد کن"
                     return@setOnClickListener
                 }
-                val existing = loadPreviousTitles().firstOrNull {
-                    it.equals(newTitle, ignoreCase = true)
+                val duplicateTitle = loadPreviousTitles().firstOrNull {
+                    normalizeDuplicateText(it) == normalizeDuplicateText(newTitle)
                 }
-                if (existing != null) {
-                    selectedTitle = existing
-                    titleSelector.text = "عنوان: $existing"
-                    Toast.makeText(this, "این عنوان از قبل وجود دارد و انتخاب شد.", Toast.LENGTH_SHORT).show()
-                    dialog.dismiss()
+                if (duplicateTitle != null) {
+                    titleInput.error = "این عنوان از قبل وجود دارد"
+                    Toast.makeText(this, "عنوان تکراری است؛ عنوان دیگری وارد کن.", Toast.LENGTH_LONG).show()
                     return@setOnClickListener
                 }
                 try {
@@ -356,6 +379,70 @@ class QuickNoteActivity : Activity() {
             }
         }
         dialog.show()
+    }
+
+    private fun normalizeDuplicateText(value: String): String =
+        value.trim()
+            .lowercase(Locale.ROOT)
+            .replace('ي', 'ی')
+            .replace('ك', 'ک')
+            .replace("\u0640", "")
+            .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
+            .replace(Regex("\\s+"), " ")
+
+    private fun extractPlainText(body: String): String {
+        val quillMarker = "__quill_note_v1__"
+        val legacyMarker = "__rich_note_v1__"
+        return try {
+            when {
+                body.startsWith(quillMarker) -> {
+                    val operations = JSONArray(body.removePrefix(quillMarker))
+                    buildString {
+                        for (index in 0 until operations.length()) {
+                            val insert = operations.optJSONObject(index)?.opt("insert")
+                            when (insert) {
+                                is String -> append(insert)
+                                is JSONObject -> {
+                                    if (insert.optBoolean("horizontalRule")) {
+                                        append("\\n__QUICK_NOTE_ENTRY_SEPARATOR__\\n")
+                                    } else {
+                                        append('\\n')
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                body.startsWith(legacyMarker) -> {
+                    val blocks = JSONArray(body.removePrefix(legacyMarker))
+                    buildString {
+                        for (index in 0 until blocks.length()) {
+                            val block = blocks.optJSONObject(index) ?: continue
+                            when (block.optString("type")) {
+                                "text" -> append(block.optString("text"))
+                                "horizontalRule", "divider", "separator" ->
+                                    append("\\n__QUICK_NOTE_ENTRY_SEPARATOR__\\n")
+                                "image" -> append('\\n')
+                            }
+                        }
+                    }
+                }
+                else -> body
+            }
+        } catch (_: Exception) {
+            body
+        }
+    }
+
+    private fun containsDuplicateEntry(existingBody: String, candidateText: String): Boolean {
+        val candidateKey = normalizeDuplicateText(candidateText)
+        if (candidateKey.isEmpty()) return false
+        val existingText = extractPlainText(existingBody)
+        if (normalizeDuplicateText(existingText) == candidateKey) return true
+        val sections = existingText.split(
+            Regex("(?m)^[ \\t]*-{5,}[ \\t]*$|__QUICK_NOTE_ENTRY_SEPARATOR__")
+        )
+        return sections.any { normalizeDuplicateText(it) == candidateKey }
     }
 
     private fun loadPreviousTitles(): List<String> {
