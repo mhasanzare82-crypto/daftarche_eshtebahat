@@ -46,13 +46,6 @@ class NotebookWidgetProvider : AppWidgetProvider() {
         private const val QUILL_MARKER = "__quill_note_v1__"
         private const val LEGACY_MARKER = "__rich_note_v1__"
 
-        private data class QuoteCandidate(
-            val noteId: String,
-            val title: String,
-            val content: JSONArray,
-            val text: String
-        )
-
         fun refreshAll(context: Context) {
             rebuildCandidateCache(context)
             reconcileSelectionAfterSourceChange(context)
