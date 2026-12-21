@@ -3118,19 +3118,6 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     );
     searchController.dispose();
     if (selectedTitle != null && mounted) {
-      if (widget.note != null) {
-        // In edit mode, reuse the selected title as a rename only. Do not
-        // route the existing note through the new-note append workflow.
-        title.value = TextEditingValue(
-          text: selectedTitle,
-          selection: TextSelection.collapsed(offset: selectedTitle.length),
-        );
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('عنوان یادداشت به «$selectedTitle» تغییر کرد.')),
-        );
-        return;
-      }
-
       final matchingNotes = widget.existingNotes
           .where((note) => note.title.trim() == selectedTitle.trim())
           .toList();
@@ -3147,8 +3134,18 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
         return;
       }
 
-      // Keep the original note as the append base. Autosave can then rebuild
-      // the same merged result without appending the draft repeatedly.
+      // Selecting an existing title always targets that existing note,
+      // including while editing another note. Never append a note to itself:
+      // doing so would duplicate its complete current contents.
+      if (widget.note?.id == matchingNotes.single.id) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('این یادداشت همین حالا باز است؛ برای جلوگیری از تکرار، عنوان دیگری انتخاب کن.')),
+        );
+        return;
+      }
+
+      // Keep the selected note as an immutable append base. Autosave rebuilds
+      // the same merged result from this base, avoiding repeated appends.
       setState(() => _appendTarget = matchingNotes.single);
       title.value = TextEditingValue(
         text: selectedTitle,
