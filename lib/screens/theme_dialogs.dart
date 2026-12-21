@@ -12,9 +12,10 @@ class ThemeManagerResult {
   final String appFontFamily;
   final String appThemeName;
   final bool showSmartQuoteCard;
+  final bool previousTitlePickerEnabled;
   final String? backgroundImagePath;
   final double backgroundImageOpacity;
-  const ThemeManagerResult(this.themes, this.randomThemeNames, this.textColorPalette, this.appFontFamily, this.appThemeName, this.showSmartQuoteCard, this.backgroundImagePath, this.backgroundImageOpacity);
+  const ThemeManagerResult(this.themes, this.randomThemeNames, this.textColorPalette, this.appFontFamily, this.appThemeName, this.showSmartQuoteCard, this.previousTitlePickerEnabled, this.backgroundImagePath, this.backgroundImageOpacity);
 }
 
 class ThemeManagerPage extends StatefulWidget {
@@ -25,6 +26,7 @@ class ThemeManagerPage extends StatefulWidget {
   final String initialAppFontFamily;
   final String initialAppThemeName;
   final bool initialShowSmartQuoteCard;
+  final bool initialPreviousTitlePickerEnabled;
   final String? initialBackgroundImagePath;
   final double initialBackgroundImageOpacity;
   final Future<List<String>> Function()? onAddCustomFont;
@@ -37,6 +39,7 @@ class ThemeManagerPage extends StatefulWidget {
     this.initialAppFontFamily = 'sans-serif',
     this.initialAppThemeName = 'دودی',
     this.initialShowSmartQuoteCard = true,
+    this.initialPreviousTitlePickerEnabled = true,
     this.initialBackgroundImagePath,
     this.initialBackgroundImageOpacity = 35,
     this.onAddCustomFont,
@@ -52,6 +55,7 @@ class _ThemeManagerPageState extends State<ThemeManagerPage> {
   late String appFontFamily;
   late String appThemeName;
   late bool showSmartQuoteCard;
+  late bool previousTitlePickerEnabled;
   String? backgroundImagePath;
   late double backgroundImageOpacity;
   bool pickingBackgroundImage = false;
@@ -68,6 +72,7 @@ class _ThemeManagerPageState extends State<ThemeManagerPage> {
     appFontFamily = widget.initialAppFontFamily;
     appThemeName = widget.initialAppThemeName;
     showSmartQuoteCard = widget.initialShowSmartQuoteCard;
+    previousTitlePickerEnabled = widget.initialPreviousTitlePickerEnabled;
     backgroundImagePath = widget.initialBackgroundImagePath;
     backgroundImageOpacity = widget.initialBackgroundImageOpacity.clamp(0.0, 100.0).toDouble();
   }
@@ -213,6 +218,14 @@ class _ThemeManagerPageState extends State<ThemeManagerPage> {
               subtitle: const Text('نمایش یا پنهان‌کردن باکس نقل‌قول در صفحه اصلی'),
               value: showSmartQuoteCard,
               onChanged: (value) => setState(() => showSmartQuoteCard = value),
+            ),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              secondary: const Icon(Icons.title_rounded),
+              title: const Text('انتخاب و جستجوی عنوان‌های قبلی'),
+              subtitle: const Text('فعال‌سازی دکمه + و پیشنهاد عنوان‌های قبلی هنگام تایپ'),
+              value: previousTitlePickerEnabled,
+              onChanged: (value) => setState(() => previousTitlePickerEnabled = value),
             ),
             const SizedBox(height: 22),
             const Divider(),
@@ -379,7 +392,7 @@ class _ThemeManagerPageState extends State<ThemeManagerPage> {
             FilledButton.icon(
               onPressed: () {
                 final names = palette.map((item) => item.name).toList();
-                Navigator.pop(context, ThemeManagerResult([...palette], names, [...textColorPalette], appFontFamily, appThemeName, showSmartQuoteCard, backgroundImagePath, backgroundImageOpacity));
+                Navigator.pop(context, ThemeManagerResult([...palette], names, [...textColorPalette], appFontFamily, appThemeName, showSmartQuoteCard, previousTitlePickerEnabled, backgroundImagePath, backgroundImageOpacity));
               },
               icon: const Icon(Icons.save_outlined),
               label: const Text('ذخیره تنظیمات'),
