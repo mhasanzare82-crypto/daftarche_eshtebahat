@@ -87,6 +87,7 @@ String _duplicateKey(String value) => value
     .replaceAll('ي', 'ی')
     .replaceAll('ك', 'ک')
     .replaceAll('\u0640', '')
+    .replaceAll('\u200c', '')
     .replaceAll(RegExp(r'[\u064B-\u065F\u0670]'), '')
     .replaceAll(RegExp(r'\s+'), ' ');
 
