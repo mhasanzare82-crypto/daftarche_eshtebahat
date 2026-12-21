@@ -1059,7 +1059,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         ? _defaultThemeForNewNote()
         : NoteTheme('فعلی', note.themeColor, note.themeTextColor, note.themeFontFamily);
     final initialTheme = selected;
-    final result=await Navigator.push<Note>(context,MaterialPageRoute(builder:(_)=>EditorPage(note:note,searchQuery:searchQuery,themes:themes,customFonts:customFonts.keys.toList(),previousTitles:notes.map((item)=>item.title.trim()).where((value)=>value.isNotEmpty).toSet().toList(),existingNotes:List<Note>.of(notes),initialTheme:initialTheme,initialFolderId:note?.folderId??folderId??selectedFolderId,backgroundColorOverride:note == null ? null : _backgroundColorFor(note),pageDisplayMode:pageDisplayMode,onAutoSave:(draft) async { if(!mounted)return; setState(() { final i=notes.indexWhere((n)=>n.id==draft.id); if(i<0){notes.add(draft);}else{notes[i]=draft;} }); await persist(); },onShowNoteMenu:(draft,onSave)=>showNoteMenu(draft,onSave:onSave))));
+    final result=await Navigator.push<Note>(context,MaterialPageRoute(builder:(_)=>EditorPage(note:note,searchQuery:searchQuery,themes:themes,customFonts:customFonts.keys.toList(),previousTitles:notes.map((item)=>item.title.trim()).where((value)=>value.isNotEmpty).toSet().toList(),existingNotes:List<Note>.of(notes),initialTheme:initialTheme,initialFolderId:note?.folderId??folderId??selectedFolderId,backgroundColorOverride:note == null ? null : _backgroundColorFor(note),pageDisplayMode:pageDisplayMode,onAutoSave:(draft) async { if(!mounted)return; setState(() { final i=notes.indexWhere((n)=>n.id==draft.id); if(i<0){notes.add(draft);}else{notes[i]=draft;} }); await persist(); },onShowNoteMenu:(draft,onSave,anchorContext)=>showNoteMenu(draft,onSave:onSave,anchorContext:anchorContext))));
     if(result==null){_refreshFeaturedNote();return;}
     setState(() { final i=notes.indexWhere((n)=>n.id==result.id); if(i<0){notes.add(result);}else{notes[i]=result;} if(featuredNote?.id==result.id)featuredNote=result; });
     await persist();
@@ -1920,32 +1920,95 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     }
   }
 
-  void showNoteMenu(Note note, {Future<void> Function()? onSave}) {
-    showModalBottomSheet<void>(context: context, builder: (sheetContext) =>
-      Directionality(textDirection: TextDirection.rtl, child: SafeArea(child: Wrap(children: [
+  Future<void> showNoteMenu(
+    Note note, {
+    Future<void> Function()? onSave,
+    required BuildContext anchorContext,
+  }) async {
+    final overlay = Overlay.of(anchorContext).context.findRenderObject() as RenderBox;
+    final anchor = anchorContext.findRenderObject() as RenderBox;
+    final anchorRect = Rect.fromPoints(
+      anchor.localToGlobal(Offset.zero, ancestor: overlay),
+      anchor.localToGlobal(anchor.size.bottomRight(Offset.zero), ancestor: overlay),
+    );
+    final selected = await showMenu<String>(
+      context: anchorContext,
+      position: RelativeRect.fromRect(anchorRect, Offset.zero & overlay.size),
+      constraints: const BoxConstraints(minWidth: 184, maxWidth: 224),
+      items: [
         if (onSave != null)
-          ListTile(leading: const Icon(Icons.save_outlined), title: const Text('ذخیره یادداشت'), onTap: () { Navigator.pop(sheetContext); onSave(); }),
-        ListTile(leading: Icon(pinnedNoteIds.contains(note.id) ? Icons.push_pin : Icons.push_pin_outlined),
-          title: Text(pinnedNoteIds.contains(note.id) ? 'برداشتن سنجاق یادداشت' : 'سنجاق کردن یادداشت'),
-          onTap: () { Navigator.pop(sheetContext); togglePinnedNote(note); }),
-        ListTile(leading: const Icon(Icons.file_download_outlined),
-          title: const Text('خروجی Word برای این یادداشت'),
-          onTap: () { Navigator.pop(sheetContext); exportDocx([note]); }),
-        ListTile(leading: const Icon(Icons.file_open_outlined),
-          title: const Text('وارد کردن فایل Word'),
-          onTap: () { Navigator.pop(sheetContext); importDocx(); }),
-        ListTile(
-          leading: const Icon(Icons.palette_outlined),
-          title: const Text('تغییر تم'),
-          onTap: () { Navigator.pop(sheetContext); changeNoteTheme(note); },
+          const PopupMenuItem<String>(
+            value: 'save',
+            height: 38,
+            padding: EdgeInsets.symmetric(horizontal: 10),
+            child: _CompactNoteMenuItem(icon: Icons.save_outlined, label: 'ذخیره یادداشت'),
+          ),
+        PopupMenuItem<String>(
+          value: 'pin',
+          height: 38,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: _CompactNoteMenuItem(
+            icon: pinnedNoteIds.contains(note.id) ? Icons.push_pin : Icons.push_pin_outlined,
+            label: pinnedNoteIds.contains(note.id) ? 'برداشتن سنجاق یادداشت' : 'سنجاق کردن یادداشت',
+          ),
         ),
-        ListTile(leading: const Icon(Icons.drive_file_move_outline),
-          title: const Text('انتقال به پوشه'),
-          onTap: () { Navigator.pop(sheetContext); moveNote(note); }),
-        ListTile(leading: const Icon(Icons.delete_outline, color: Colors.red),
-          title: const Text('حذف یادداشت'),
-          onTap: () { Navigator.pop(sheetContext); remove(note); }),
-      ]))));
+        const PopupMenuItem<String>(
+          value: 'export',
+          height: 38,
+          padding: EdgeInsets.symmetric(horizontal: 10),
+          child: _CompactNoteMenuItem(icon: Icons.file_download_outlined, label: 'خروجی Word'),
+        ),
+        const PopupMenuItem<String>(
+          value: 'import',
+          height: 38,
+          padding: EdgeInsets.symmetric(horizontal: 10),
+          child: _CompactNoteMenuItem(icon: Icons.file_open_outlined, label: 'وارد کردن فایل Word'),
+        ),
+        const PopupMenuItem<String>(
+          value: 'theme',
+          height: 38,
+          padding: EdgeInsets.symmetric(horizontal: 10),
+          child: _CompactNoteMenuItem(icon: Icons.palette_outlined, label: 'تغییر تم'),
+        ),
+        const PopupMenuItem<String>(
+          value: 'move',
+          height: 38,
+          padding: EdgeInsets.symmetric(horizontal: 10),
+          child: _CompactNoteMenuItem(icon: Icons.drive_file_move_outline, label: 'انتقال به پوشه'),
+        ),
+        const PopupMenuItem<String>(
+          value: 'delete',
+          height: 38,
+          padding: EdgeInsets.symmetric(horizontal: 10),
+          child: _CompactNoteMenuItem(icon: Icons.delete_outline, label: 'حذف یادداشت', isDestructive: true),
+        ),
+      ],
+    );
+
+    if (!mounted || selected == null) return;
+    switch (selected) {
+      case 'save':
+        await onSave?.call();
+        break;
+      case 'pin':
+        togglePinnedNote(note);
+        break;
+      case 'export':
+        exportDocx([note]);
+        break;
+      case 'import':
+        importDocx();
+        break;
+      case 'theme':
+        changeNoteTheme(note);
+        break;
+      case 'move':
+        moveNote(note);
+        break;
+      case 'delete':
+        remove(note);
+        break;
+    }
   }
 
   String date(DateTime d) => '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')}';
@@ -2602,11 +2665,43 @@ class _FolderManagerDialogState extends State<FolderManagerDialog> {
   );
 }
 
+class _CompactNoteMenuItem extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool isDestructive;
+
+  const _CompactNoteMenuItem({
+    required this.icon,
+    required this.label,
+    this.isDestructive = false,
+  });
+
+  @override
+  Widget build(BuildContext context) => Row(
+    textDirection: TextDirection.rtl,
+    children: [
+      Icon(icon, size: 18, color: isDestructive ? Colors.red : null),
+      const SizedBox(width: 9),
+      Flexible(
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 12.5,
+            color: isDestructive ? Colors.red : null,
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
 class EditorPage extends StatefulWidget {
   final Note? note;
   final String? searchQuery;
   final Future<void> Function(Note note) onAutoSave;
-  final void Function(Note note, Future<void> Function() onSave) onShowNoteMenu;
+  final void Function(Note note, Future<void> Function() onSave, BuildContext anchorContext) onShowNoteMenu;
   final List<NoteTheme> themes;
   final List<String> customFonts;
   final List<String> previousTitles;
@@ -3775,13 +3870,17 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     child: Scaffold(
       resizeToAvoidBottomInset: true,
       appBar: AppBar(actions: [
-        IconButton(
-          tooltip: 'گزینه‌های یادداشت',
-          icon: const Icon(Icons.more_vert),
-          onPressed: () {
-            final draft = _buildNote();
-            if (draft != null) widget.onShowNoteMenu(draft, save);
-          },
+        Builder(
+          builder: (menuAnchorContext) => IconButton(
+            tooltip: 'گزینه‌های یادداشت',
+            icon: const Icon(Icons.more_vert),
+            onPressed: () {
+              final draft = _buildNote();
+              if (draft != null) {
+                widget.onShowNoteMenu(draft, save, menuAnchorContext);
+              }
+            },
+          ),
         ),
         if (widget.searchQuery != null && _searchPositions.isNotEmpty) ...[
           IconButton(tooltip: 'نتیجه قبلی', onPressed: _searchPositionIndex > 0 ? () => _moveSearchOccurrence(-1) : null, icon: const Icon(Icons.keyboard_arrow_up)),
