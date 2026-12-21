@@ -102,9 +102,9 @@ List<String> _noteTextSegments(String body) {
         if (insert is String) {
           stream.write(insert);
         } else if (insert is Map && insert['horizontalRule'] == true) {
-          stream.write('\\n$separator\\n');
+          stream.write('\n$separator\n');
         } else if (insert is Map) {
-          stream.write('\\n');
+          stream.write('\n');
         }
       }
     } catch (_) {
@@ -116,9 +116,9 @@ List<String> _noteTextSegments(String body) {
       if (type == 'text') {
         stream.write(block['text'] as String? ?? '');
       } else if (type == 'horizontalRule' || type == 'divider' || type == 'separator') {
-        stream.write('\\n$separator\\n');
+        stream.write('\n$separator\n');
       } else if (type == 'image') {
-        stream.write('\\n');
+        stream.write('\n');
       }
     }
   } else {
@@ -126,7 +126,7 @@ List<String> _noteTextSegments(String body) {
   }
 
   return stream.toString()
-      .split(RegExp(r'^[ \\t]*-{5,}[ \\t]*\\r?$|__DUPLICATE_NOTE_SECTION__', multiLine: true))
+      .split(RegExp(r'^[ \t]*-{5,}[ \t]*\r?$|__DUPLICATE_NOTE_SECTION__', multiLine: true))
       .map((segment) => segment.trim())
       .where((segment) => segment.isNotEmpty)
       .toList();
