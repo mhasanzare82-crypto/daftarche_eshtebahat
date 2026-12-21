@@ -4142,7 +4142,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                     final query = _duplicateKey(_titleQuery);
                     final matches = widget.previousTitles
                         .where((value) => value.trim().isNotEmpty)
-                        .where((value) => widget.note == null || !_duplicateKey(widget.note!.title).contains(query) || _duplicateKey(value) != _duplicateKey(widget.note!.title))
+                        .where((value) => widget.note == null || _duplicateKey(value) != _duplicateKey(widget.note!.title))
                         .where((value) => _duplicateKey(value).contains(query))
                         .toSet()
                         .toList()
