@@ -2902,6 +2902,8 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   bool isEditing = false;
   DateTime? _lastPageTapAt;
   Offset? _lastPageTapPosition;
+  Offset? _pagePointerDownPosition;
+  bool _pagePointerMoved = false;
   double editorLineSpacing = 2.0;
   double editorPageMargin = 14.0;
   double editorBackgroundOpacity = 100.0;
@@ -3018,7 +3020,27 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     }
   }
 
+  void _handlePagePointerDown(PointerDownEvent event) {
+    _pagePointerDownPosition = event.position;
+    _pagePointerMoved = false;
+  }
+
+  void _handlePagePointerMove(PointerMoveEvent event) {
+    final start = _pagePointerDownPosition;
+    if (start != null && (event.position - start).distance > 12) {
+      _pagePointerMoved = true;
+    }
+  }
+
   void _handlePagePointerUp(PointerUpEvent event) {
+    final wasScrollOrDrag = _pagePointerMoved;
+    _pagePointerDownPosition = null;
+    _pagePointerMoved = false;
+    if (wasScrollOrDrag) {
+      _lastPageTapAt = null;
+      _lastPageTapPosition = null;
+      return;
+    }
     if (_activeNote == null || isEditing) {
       _lastPageTapAt = null;
       _lastPageTapPosition = null;
@@ -4248,7 +4270,15 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
         Expanded(
           child: Listener(
             behavior: HitTestBehavior.translucent,
+            onPointerDown: _handlePagePointerDown,
+            onPointerMove: _handlePagePointerMove,
             onPointerUp: _handlePagePointerUp,
+            onPointerCancel: (_) {
+              _pagePointerDownPosition = null;
+              _pagePointerMoved = false;
+              _lastPageTapAt = null;
+              _lastPageTapPosition = null;
+            },
             child: Container(
             color: Color(themeColor),
             child: Stack(
