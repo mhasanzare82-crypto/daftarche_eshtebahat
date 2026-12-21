@@ -2812,7 +2812,8 @@ class EditorPage extends StatefulWidget {
   final String? initialFolderId;
   final int? backgroundColorOverride;
   final String pageDisplayMode;
-  const EditorPage({super.key,this.note,this.searchQuery,required this.themes,required this.customFonts,required this.previousTitles,required this.widgetCustomTitles,required this.existingNotes,required this.initialTheme,required this.onAutoSave,required this.onAppendComplete,required this.onShowNoteMenu, this.initialFolderId, this.backgroundColorOverride, this.pageDisplayMode = 'scroll'});
+  final bool previousTitlePickerEnabled;
+  const EditorPage({super.key,this.note,this.searchQuery,required this.themes,required this.customFonts,required this.previousTitles,required this.widgetCustomTitles,required this.existingNotes,required this.initialTheme,required this.onAutoSave,required this.onAppendComplete,required this.onShowNoteMenu, this.initialFolderId, this.backgroundColorOverride, this.pageDisplayMode = 'scroll', this.previousTitlePickerEnabled = true});
   @override
   State<EditorPage> createState()=>_EditorPageState();
 }
@@ -2832,6 +2833,8 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   List<int> _searchPositions = [];
   int _searchPositionIndex = 0;
   Note? _appendTarget;
+  String _titleQuery = '';
+  bool _showTitleSuggestions = false;
   bool _showAdditionalToolbar = false;
   double editorLineSpacing = 2.0;
   double editorPageMargin = 14.0;
@@ -3321,44 +3324,46 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     );
     searchController.dispose();
     if (selectedTitle != null && mounted) {
-      final selectedTitleKey = _duplicateKey(selectedTitle);
-      final matchingNotes = widget.existingNotes
-          .where((note) => _duplicateKey(note.title) == selectedTitleKey)
-          .toList();
-      if (matchingNotes.length > 1) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('چند یادداشت با این عنوان وجود دارد؛ برای جلوگیری از تغییر یادداشت اشتباه، ذخیره انجام نشد.')),
-        );
-        return;
-      }
-      if (matchingNotes.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('یادداشت انتخاب‌شده پیدا نشد. فهرست را به‌روزرسانی کن و دوباره تلاش کن.')),
-        );
-        return;
-      }
-
-      // Selecting an existing title always targets that existing note,
-      // including while editing another note. Never append a note to itself:
-      // doing so would duplicate its complete current contents.
-      if (widget.note?.id == matchingNotes.single.id) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('این یادداشت همین حالا باز است؛ برای جلوگیری از تکرار، عنوان دیگری انتخاب کن.')),
-        );
-        return;
-      }
-
-      // Keep the selected note as an immutable append base. Autosave rebuilds
-      // the same merged result from this base, avoiding repeated appends.
-      setState(() => _appendTarget = matchingNotes.single);
-      title.value = TextEditingValue(
-        text: selectedTitle,
-        selection: TextSelection.collapsed(offset: selectedTitle.length),
-      );
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('متن جدید در انتهای یادداشت «$selectedTitle» ذخیره می‌شود.')),
-      );
+      await _applyPreviousTitle(selectedTitle);
     }
+  }
+
+  Future<void> _applyPreviousTitle(String selectedTitle) async {
+    if (!mounted || !widget.previousTitlePickerEnabled) return;
+    final selectedTitleKey = _duplicateKey(selectedTitle);
+    final matchingNotes = widget.existingNotes
+        .where((note) => _duplicateKey(note.title) == selectedTitleKey)
+        .toList();
+    if (matchingNotes.length > 1) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('چند یادداشت با این عنوان وجود دارد؛ برای جلوگیری از تغییر یادداشت اشتباه، ذخیره انجام نشد.')),
+      );
+      return;
+    }
+    if (matchingNotes.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('یادداشت انتخاب‌شده پیدا نشد. فهرست را به‌روزرسانی کن و دوباره تلاش کن.')),
+      );
+      return;
+    }
+    if (widget.note?.id == matchingNotes.single.id) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('این یادداشت همین حالا باز است؛ برای جلوگیری از تکرار، عنوان دیگری انتخاب کن.')),
+      );
+      return;
+    }
+    setState(() {
+      _appendTarget = matchingNotes.single;
+      _titleQuery = '';
+      _showTitleSuggestions = false;
+    });
+    title.value = TextEditingValue(
+      text: selectedTitle,
+      selection: TextSelection.collapsed(offset: selectedTitle.length),
+    );
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('متن جدید در انتهای یادداشت «$selectedTitle» ذخیره می‌شود.')),
+    );
   }
 
   Note? _buildNote() {
@@ -4105,23 +4110,67 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                 Column(children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(children: [
-              Expanded(
-                child: TextField(
-                  controller: title,
-                  readOnly: _appendTarget != null,
-                  autofocus: false,
-                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(themeTextColor), fontFamily: themeFontFamily),
-                  decoration: const InputDecoration(hintText: 'عنوان', border: InputBorder.none),
-                ),
-              ),
-              IconButton(
-                tooltip: 'انتخاب از عنوان‌های قبلی',
-                onPressed: widget.previousTitles.isEmpty ? null : _choosePreviousTitle,
-                icon: const Icon(Icons.add_circle_outline),
-                color: Color(themeTextColor),
-              ),
-            ]),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(children: [
+                  if (widget.previousTitlePickerEnabled)
+                    IconButton(
+                      tooltip: 'انتخاب از عنوان‌های قبلی',
+                      onPressed: widget.previousTitles.isEmpty ? null : _choosePreviousTitle,
+                      icon: const Icon(Icons.add_circle_outline),
+                      color: Color(themeTextColor),
+                    ),
+                  Expanded(
+                    child: TextField(
+                      controller: title,
+                      readOnly: _appendTarget != null,
+                      autofocus: false,
+                      style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(themeTextColor), fontFamily: themeFontFamily),
+                      decoration: const InputDecoration(hintText: 'عنوان', border: InputBorder.none),
+                      onChanged: widget.previousTitlePickerEnabled
+                          ? (value) => setState(() {
+                                _titleQuery = value.trim();
+                                _showTitleSuggestions = _titleQuery.isNotEmpty && _appendTarget == null;
+                              })
+                          : null,
+                    ),
+                  ),
+                ]),
+                if (widget.previousTitlePickerEnabled && _showTitleSuggestions && _titleQuery.isNotEmpty && _appendTarget == null)
+                  Builder(builder: (context) {
+                    final query = _duplicateKey(_titleQuery);
+                    final matches = widget.previousTitles
+                        .where((value) => value.trim().isNotEmpty)
+                        .where((value) => widget.note == null || !_duplicateKey(widget.note!.title).contains(query) || _duplicateKey(value) != _duplicateKey(widget.note!.title))
+                        .where((value) => _duplicateKey(value).contains(query))
+                        .toSet()
+                        .toList()
+                      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+                    if (matches.isEmpty) return const SizedBox.shrink();
+                    return Container(
+                      constraints: const BoxConstraints(maxHeight: 144),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.surface,
+                        border: Border.all(color: Theme.of(context).dividerColor),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        padding: EdgeInsets.zero,
+                        itemCount: matches.length > 5 ? 5 : matches.length,
+                        separatorBuilder: (_, __) => Divider(height: 1, color: Theme.of(context).dividerColor),
+                        itemBuilder: (context, index) => ListTile(
+                          dense: true,
+                          visualDensity: VisualDensity.compact,
+                          title: Text(matches[index], maxLines: 1, overflow: TextOverflow.ellipsis),
+                          onTap: () => _applyPreviousTitle(matches[index]),
+                        ),
+                      ),
+                    );
+                  }),
+              ],
+            ),
           ),
           const SizedBox(height: 4),
           Expanded(
