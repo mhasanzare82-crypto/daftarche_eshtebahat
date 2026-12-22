@@ -399,6 +399,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   String pageDisplayMode = 'scroll';
   bool showSmartQuoteCard = true;
   bool previousTitlePickerEnabled = true;
+  bool _smartQuoteCardHidden = false;
   bool isSearchExpanded=false;
   final noteBackgroundColors=<String, int>{};
   bool globalThemeApplied = false;
@@ -1090,7 +1091,8 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
               : showAllNotes
                   ? true
                   : showUnfiledOnly
-                      ? (n.folderId == null || n.title.trim().isEmpty)
+                      ? (!pinnedNoteIds.contains(n.id) &&
+                          (n.folderId == null || n.title.trim().isEmpty))
                       : selectedFolderId != null && n.folderId == selectedFolderId)) &&
       (n.title.toLowerCase().contains(q) || _notePlainText(n.body).toLowerCase().contains(q))
     ).toList();
@@ -2175,7 +2177,11 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Transform.scale(
+          GestureDetector(
+            onLongPress: () => setState(
+              () => _smartQuoteCardHidden = !_smartQuoteCardHidden,
+            ),
+            child: Transform.scale(
             scale: 1.12,
             child: ClipOval(
               child: FloatingActionButton(
@@ -2187,6 +2193,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
               tooltip: 'نمایش عنوان تصادفی بعدی',
               child: const Icon(Icons.shuffle_rounded, size: 34),
               ),
+            ),
             ),
           ),
           const SizedBox(width: 12),
@@ -2219,7 +2226,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
             ),
           ),
         ),
-        if(!loading && showSmartQuoteCard && featuredNote != null)
+        if(!loading && showSmartQuoteCard && !_smartQuoteCardHidden && featuredNote != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
             child: Builder(builder: (context) {
