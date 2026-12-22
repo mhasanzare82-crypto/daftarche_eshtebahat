@@ -18,12 +18,14 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'models/note.dart';
+import 'models/trash_entry.dart';
 import 'data/notebook_repository.dart';
 import 'widgets/home_widget_sync.dart';
 import 'screens/theme_dialogs.dart';
 import 'screens/page_display_settings_page.dart';
 import 'screens/structure_manager_page.dart';
 import 'screens/widget_settings_page.dart';
+import 'screens/trash_page.dart';
 import 'widgets/app_background_layer.dart';
 import 'widgets/note_image_embed_builder.dart';
 
@@ -374,6 +376,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   final notes=<Note>[];
   final themes=<NoteTheme>[];
   final folders=<NoteFolder>[];
+  final trashEntries=<TrashEntry>[];
   final search=TextEditingController();
   final AudioPlayer noteAudioPlayer = AudioPlayer();
   String? currentlyPlayingAudio;
@@ -519,6 +522,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       final loadedNotes = await repository.loadNotes();
       final loadedThemes = await repository.loadThemes();
       final loadedFolders = await repository.loadFolders();
+      final loadedTrashEntries = await repository.loadTrashEntries();
       final loadedFonts = await repository.loadCustomFonts();
       final loadedRandomThemeNames = await repository.loadRandomThemeNames();
       final loadedPinnedNoteIds = await repository.loadPinnedNoteIds();
@@ -538,6 +542,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       _assignRandomFeaturedQuote(loadedNotes);
       themes.addAll(loadedThemes);
       folders.addAll(loadedFolders);
+      trashEntries.addAll(loadedTrashEntries);
       customFonts.addAll(loadedFonts);
       randomThemeNames.addAll(loadedRandomThemeNames);
       pinnedNoteIds.addAll(loadedPinnedNoteIds);
@@ -578,6 +583,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
 
   Future<void> persist() => repository.saveNotes(notes);
   Future<void> persistFolders() => repository.saveFolders(folders);
+  Future<void> persistTrash() => repository.saveTrashEntries(trashEntries);
   Future<void> persistThemes() => repository.saveThemes(themes);
   Future<void> persistPinnedNotes() => repository.savePinnedNoteIds(pinnedNoteIds.toList());
   Future<void> persistPinnedFolders() => repository.savePinnedFolderIds(pinnedFolderIds.toList());
@@ -1004,6 +1010,15 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                       Navigator.pop(dialogContext);
                     },
                   ),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.delete_outline),
+                    title: Text('سطل زباله (${trashEntries.length})'),
+                    onTap: () {
+                      selectedAction = 'trash';
+                      Navigator.pop(dialogContext);
+                    },
+                  ),
                 ],
               ),
             ),
@@ -1024,6 +1039,8 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       await manageThemes();
     } else if (selectedAction == 'import_export') {
       await _openImportExportMenu();
+    } else if (selectedAction == 'trash') {
+      await _openTrash();
     }
   }
 
@@ -1637,6 +1654,185 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     }
   }
 
+  Set<String> _noteImagePaths(Note note) {
+    final paths = <String>{
+      ...note.images,
+      if (note.backgroundImagePath != null) note.backgroundImagePath!,
+    };
+    if (note.body.startsWith(_quillNoteMarker)) {
+      try {
+        final operations = jsonDecode(note.body.substring(_quillNoteMarker.length)) as List;
+        for (final raw in operations) {
+          if (raw is! Map) continue;
+          final insert = raw['insert'];
+          if (insert is Map && insert['image'] is String) {
+            final path = insert['image'] as String;
+            if (!path.startsWith('http')) paths.add(path);
+          }
+        }
+      } catch (_) {}
+    } else {
+      for (final block in _decodeNoteBlocks(note.body)) {
+        if (block['type'] == 'image' && block['path'] is String) {
+          paths.add(block['path'] as String);
+        }
+      }
+    }
+    return paths;
+  }
+
+  Future<void> _deleteNoteImageFiles(Iterable<Note> source) async {
+    final documents = await getApplicationDocumentsDirectory();
+    final ownedPrefix = '${documents.path}${Platform.pathSeparator}';
+    final paths = source.expand(_noteImagePaths).toSet();
+    for (final path in paths) {
+      if (!path.startsWith(ownedPrefix)) continue;
+      final file = File(path);
+      if (await file.exists()) {
+        try {
+          await file.delete();
+        } catch (error) {
+          debugPrint('Unable to delete trashed image $path: $error');
+        }
+      }
+    }
+  }
+
+  Future<void> _openTrash() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => TrashPage(
+          entries: List<TrashEntry>.of(trashEntries),
+          onRestore: _restoreTrashEntry,
+          onDeleteForever: _deleteTrashEntryForever,
+          onEmptyTrash: _emptyTrash,
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _restoreTrashEntry(TrashEntry entry) async {
+    if (entry.isFolder) {
+      if (folders.any((folder) => folder.id == entry.folder!.id)) {
+        throw StateError('پوشه‌ای با همین شناسه از قبل وجود دارد.');
+      }
+      final existingIds = notes.map((note) => note.id).toSet();
+      final restoredNotes = entry.folderNotes.where((note) => !existingIds.contains(note.id)).toList();
+      setState(() {
+        folders.add(entry.folder!);
+        notes.addAll(restoredNotes);
+        if (entry.folderWasPinned) pinnedFolderIds.add(entry.folder!.id);
+        pinnedNoteIds.addAll(entry.pinnedNoteIds);
+        _assignRandomFeaturedQuote(notes);
+      });
+      await persistFolders();
+      await persist();
+      await persistPinnedFolders();
+      await persistPinnedNotes();
+    } else {
+      if (notes.any((note) => note.id == entry.note!.id)) {
+        throw StateError('این یادداشت از قبل در دفترچه وجود دارد.');
+      }
+      setState(() {
+        notes.add(entry.note!);
+        if (entry.pinnedNoteIds.contains(entry.note!.id)) {
+          pinnedNoteIds.add(entry.note!.id);
+        }
+        _assignRandomFeaturedQuote(notes);
+      });
+      await persist();
+      await persistPinnedNotes();
+    }
+    trashEntries.removeWhere((item) => item.id == entry.id);
+    await persistTrash();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('مورد انتخاب‌شده بازیابی شد.')),
+      );
+    }
+  }
+
+  Future<void> _deleteTrashEntryForever(TrashEntry entry) async {
+    final deletedNotes = entry.isFolder ? entry.folderNotes : <Note>[entry.note!];
+    await _deleteNoteImageFiles(deletedNotes);
+    trashEntries.removeWhere((item) => item.id == entry.id);
+    await persistTrash();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('مورد برای همیشه حذف شد.')),
+      );
+    }
+  }
+
+  Future<void> _emptyTrash() async {
+    final allTrashedNotes = <Note>[
+      for (final entry in trashEntries)
+        if (entry.isFolder) ...entry.folderNotes else entry.note!,
+    ];
+    await _deleteNoteImageFiles(allTrashedNotes);
+    trashEntries.clear();
+    await persistTrash();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('سطل زباله تخلیه شد.')),
+      );
+    }
+  }
+
+  Future<void> _moveNoteToTrash(Note note) async {
+    final entry = TrashEntry(
+      id: 'note-${note.id}-${DateTime.now().microsecondsSinceEpoch}',
+      deletedAt: DateTime.now(),
+      note: note,
+      pinnedNoteIds: pinnedNoteIds.contains(note.id) ? [note.id] : const [],
+    );
+    trashEntries.add(entry);
+    await persistTrash();
+    setState(() {
+      notes.removeWhere((item) => item.id == note.id);
+      pinnedNoteIds.remove(note.id);
+      if (featuredNote?.id == note.id) _assignRandomFeaturedQuote(notes);
+    });
+    await persist();
+    await persistPinnedNotes();
+  }
+
+  Future<void> _moveFolderToTrash(NoteFolder folder) async {
+    final folderNotes = notes.where((note) => note.folderId == folder.id).toList();
+    final entry = TrashEntry(
+      id: 'folder-${folder.id}-${DateTime.now().microsecondsSinceEpoch}',
+      deletedAt: DateTime.now(),
+      folder: folder,
+      folderNotes: folderNotes,
+      folderWasPinned: pinnedFolderIds.contains(folder.id),
+      pinnedNoteIds: folderNotes
+          .where((note) => pinnedNoteIds.contains(note.id))
+          .map((note) => note.id)
+          .toList(),
+    );
+    trashEntries.add(entry);
+    await persistTrash();
+    setState(() {
+      folders.removeWhere((item) => item.id == folder.id);
+      notes.removeWhere((note) => note.folderId == folder.id);
+      pinnedFolderIds.remove(folder.id);
+      pinnedNoteIds.removeAll(entry.pinnedNoteIds);
+      if (selectedFolderId == folder.id) {
+        selectedFolderId = null;
+        showUnfiledOnly = true;
+        showAllNotes = false;
+      }
+      if (featuredNote != null && folderNotes.any((note) => note.id == featuredNote!.id)) {
+        _assignRandomFeaturedQuote(notes);
+      }
+    });
+    await persistFolders();
+    await persist();
+    await persistPinnedFolders();
+    await persistPinnedNotes();
+  }
+
   Future<void> remove(Note n) async {
     await removeWithResult(n);
   }
@@ -1645,8 +1841,8 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     final yes = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('حذف یادداشت؟'),
-        content: const Text('این یادداشت حذف خواهد شد.'),
+        title: const Text('انتقال یادداشت به سطل زباله؟'),
+        content: const Text('یادداشت به همراه تصاویرش به سطل زباله منتقل می‌شود و قابل بازیابی خواهد بود.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -1654,17 +1850,13 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('حذف'),
+            child: const Text('انتقال به سطل زباله'),
           ),
         ],
       ),
     );
     if (yes != true || !mounted) return false;
-    setState(() {
-      notes.removeWhere((item) => item.id == n.id);
-      if (featuredNote?.id == n.id) featuredNote = _randomNote(notes);
-    });
-    await persist();
+    await _moveNoteToTrash(n);
     return true;
   }
 
