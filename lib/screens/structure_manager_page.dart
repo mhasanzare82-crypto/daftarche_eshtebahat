@@ -6,6 +6,7 @@ import '../models/note.dart';
 class StructureManagerPage extends StatefulWidget {
   final List<NoteFolder> folders;
   final List<Note> notes;
+  final Set<String> pinnedNoteIds;
   final Future<void> Function() onCreateFolder;
   final Future<void> Function(String? folderId) onCreateTopic;
   final Future<void> Function(Note note) onEditTopic;
@@ -22,6 +23,7 @@ class StructureManagerPage extends StatefulWidget {
     super.key,
     required this.folders,
     required this.notes,
+    this.pinnedNoteIds = const <String>{},
     required this.onCreateFolder,
     required this.onCreateTopic,
     required this.onEditTopic,
@@ -173,7 +175,7 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
         child: AlertDialog(
           title: const Text('حذف گروهی موضوعات'),
           content: Text(
-            'آیا از حذف ${selected.length} موضوع انتخاب‌شده مطمئن هستید؟ این عملیات قابل بازگشت نیست.',
+            '${selected.length} موضوع انتخاب‌شده به همراه تصاویرشان به سطل زباله منتقل شوند؟',
           ),
           actions: [
             TextButton(
@@ -182,7 +184,7 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
             ),
             FilledButton(
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('حذف'),
+              child: const Text('انتقال به سطل زباله'),
             ),
           ],
         ),
@@ -199,7 +201,8 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
     final allNotes = List<Note>.of(widget.notes)
       ..sort((a, b) => b.updated.compareTo(a.updated));
     final noTopic = widget.notes
-        .where((note) => note.folderId == null || note.title.trim().isEmpty)
+        .where((note) => !widget.pinnedNoteIds.contains(note.id) &&
+            (note.folderId == null || note.title.trim().isEmpty))
         .toList()
       ..sort((a, b) => b.updated.compareTo(a.updated));
     final folders = List<NoteFolder>.of(widget.folders)
@@ -466,11 +469,11 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
             },
             itemBuilder: (context) => [
               if (_selectionGroup == group && _selectedIds.isNotEmpty) ...[
-                _menuItem('delete_selected', 'حذف موضوعات انتخاب‌شده'),
+                _menuItem('delete_selected', 'انتقال موضوعات انتخاب‌شده به سطل زباله'),
                 _menuItem('move_selected', 'انتقال موضوعات انتخاب‌شده'),
               ],
               _menuItem('edit', 'ویرایش موضوع'),
-              _menuItem('delete', 'حذف موضوع'),
+              _menuItem('delete', 'انتقال موضوع به سطل زباله'),
             ],
           ),
         ),

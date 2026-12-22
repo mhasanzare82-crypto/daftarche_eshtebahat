@@ -18,12 +18,14 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'models/note.dart';
+import 'models/trash_entry.dart';
 import 'data/notebook_repository.dart';
 import 'widgets/home_widget_sync.dart';
 import 'screens/theme_dialogs.dart';
 import 'screens/page_display_settings_page.dart';
 import 'screens/structure_manager_page.dart';
 import 'screens/widget_settings_page.dart';
+import 'screens/trash_page.dart';
 import 'widgets/app_background_layer.dart';
 import 'widgets/note_image_embed_builder.dart';
 
@@ -374,6 +376,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   final notes=<Note>[];
   final themes=<NoteTheme>[];
   final folders=<NoteFolder>[];
+  final trashEntries=<TrashEntry>[];
   final search=TextEditingController();
   final AudioPlayer noteAudioPlayer = AudioPlayer();
   String? currentlyPlayingAudio;
@@ -399,7 +402,12 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   String pageDisplayMode = 'scroll';
   bool showSmartQuoteCard = true;
   bool previousTitlePickerEnabled = true;
+  bool _smartQuoteCardHidden = false;
+  Timer? _smartQuoteHoldTimer;
+  Offset? _smartQuoteHoldOrigin;
+  bool _smartQuoteLongPressTriggered = false;
   bool isSearchExpanded=false;
+  bool _showFolderList = false;
   final noteBackgroundColors=<String, int>{};
   bool globalThemeApplied = false;
   NoteTheme? globalNoteTheme;
@@ -476,6 +484,40 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     }
   }
 
+  void _startSmartQuoteHold(PointerDownEvent event) {
+    _smartQuoteHoldTimer?.cancel();
+    _smartQuoteHoldOrigin = event.position;
+    _smartQuoteLongPressTriggered = false;
+    _smartQuoteHoldTimer = Timer(const Duration(seconds: 2), () {
+      if (!mounted) return;
+      _smartQuoteLongPressTriggered = true;
+      setState(() => _smartQuoteCardHidden = !_smartQuoteCardHidden);
+    });
+  }
+
+  void _moveSmartQuoteHold(PointerMoveEvent event) {
+    final origin = _smartQuoteHoldOrigin;
+    if (origin != null && (event.position - origin).distance > 12) {
+      _smartQuoteHoldTimer?.cancel();
+      _smartQuoteHoldTimer = null;
+    }
+  }
+
+  void _endSmartQuoteHold({bool cancelled = false}) {
+    _smartQuoteHoldTimer?.cancel();
+    _smartQuoteHoldTimer = null;
+    _smartQuoteHoldOrigin = null;
+    if (cancelled) _smartQuoteLongPressTriggered = false;
+  }
+
+  void _handleRandomButtonTap() {
+    if (_smartQuoteLongPressTriggered) {
+      _smartQuoteLongPressTriggered = false;
+      return;
+    }
+    _refreshFeaturedNote();
+  }
+
   void _refreshFeaturedNote() {
     if (!mounted || loading) return;
     setState(() => _assignRandomFeaturedQuote(
@@ -517,6 +559,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       final loadedNotes = await repository.loadNotes();
       final loadedThemes = await repository.loadThemes();
       final loadedFolders = await repository.loadFolders();
+      final loadedTrashEntries = await repository.loadTrashEntries();
       final loadedFonts = await repository.loadCustomFonts();
       final loadedRandomThemeNames = await repository.loadRandomThemeNames();
       final loadedPinnedNoteIds = await repository.loadPinnedNoteIds();
@@ -536,6 +579,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       _assignRandomFeaturedQuote(loadedNotes);
       themes.addAll(loadedThemes);
       folders.addAll(loadedFolders);
+      trashEntries.addAll(loadedTrashEntries);
       customFonts.addAll(loadedFonts);
       randomThemeNames.addAll(loadedRandomThemeNames);
       pinnedNoteIds.addAll(loadedPinnedNoteIds);
@@ -576,6 +620,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
 
   Future<void> persist() => repository.saveNotes(notes);
   Future<void> persistFolders() => repository.saveFolders(folders);
+  Future<void> persistTrash() => repository.saveTrashEntries(trashEntries);
   Future<void> persistThemes() => repository.saveThemes(themes);
   Future<void> persistPinnedNotes() => repository.savePinnedNoteIds(pinnedNoteIds.toList());
   Future<void> persistPinnedFolders() => repository.savePinnedFolderIds(pinnedFolderIds.toList());
@@ -722,27 +767,54 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       builder: (dialogContext) => FolderManagerDialog(
         initialFolders: List<NoteFolder>.of(folders),
         onSave: (updatedFolders, deletedIds) async {
+          final deletedEntries = <TrashEntry>[];
+          for (final folderId in deletedIds) {
+            final folder = folders.where((item) => item.id == folderId).firstOrNull;
+            if (folder == null) continue;
+            final folderNotes = notes.where((note) => note.folderId == folderId).toList();
+            deletedEntries.add(TrashEntry(
+              id: 'folder-${folder.id}-${DateTime.now().microsecondsSinceEpoch}',
+              deletedAt: DateTime.now(),
+              folder: folder,
+              folderNotes: folderNotes,
+              folderWasPinned: pinnedFolderIds.contains(folder.id),
+              pinnedNoteIds: folderNotes
+                  .where((note) => pinnedNoteIds.contains(note.id))
+                  .map((note) => note.id)
+                  .toList(),
+            ));
+          }
+          if (deletedEntries.isNotEmpty) {
+            trashEntries.addAll(deletedEntries);
+            await persistTrash();
+          }
           setState(() {
             folders..clear()..addAll(updatedFolders);
             for (final folderId in deletedIds) {
+              final deletedNoteIds = notes
+                  .where((note) => note.folderId == folderId)
+                  .map((note) => note.id)
+                  .toSet();
+              notes.removeWhere((note) => note.folderId == folderId);
+              pinnedNoteIds.removeAll(deletedNoteIds);
               pinnedFolderIds.remove(folderId);
-              if (selectedFolderId == folderId) selectedFolderId = null;
-              for (var i = 0; i < notes.length; i++) {
-                final note = notes[i];
-                if (note.folderId == folderId) {
-                  notes[i] = Note(note.id, note.title, note.body, note.updated,
-                    List.of(note.images), note.themeColor, note.themeTextColor,
-                    note.themeFontFamily, null, List.of(note.audios), note.backgroundImagePath);
-                }
+              if (selectedFolderId == folderId) {
+                selectedFolderId = null;
+                showUnfiledOnly = true;
+                showAllNotes = false;
               }
+            }
+            if (featuredNote != null && !notes.any((note) => note.id == featuredNote!.id)) {
+              _assignRandomFeaturedQuote(notes);
             }
           });
           await persistFolders();
           await persist();
           await persistPinnedFolders();
+          await persistPinnedNotes();
         },
         onSelect: (folder) {
-          setState(() { selectedFolderId = folder.id; showUnfiledOnly = false; showAllNotes = false; showPinnedOnly = false; });
+          setState(() { selectedFolderId = folder.id; showUnfiledOnly = false; showAllNotes = false; showPinnedOnly = false; _showFolderList = false; });
         },
         initialPinnedFolderIds: Set<String>.of(pinnedFolderIds),
         onTogglePin: togglePinnedFolder,
@@ -779,6 +851,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       builder: (_) => StructureManagerPage(
         folders: folders,
         notes: notes,
+        pinnedNoteIds: Set<String>.of(pinnedNoteIds),
         onCreateFolder: createFolder,
         onCreateTopic: (folderId) => edit(folderId: folderId),
         onEditTopic: (note) => edit(note: note),
@@ -794,6 +867,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
             showUnfiledOnly = false;
             showAllNotes = false;
             showPinnedOnly = false;
+            _showFolderList = false;
           });
         },
         onOpenAll: () {
@@ -803,6 +877,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
             showUnfiledOnly = false;
             showAllNotes = true;
             showPinnedOnly = false;
+            _showFolderList = false;
           });
         },
         onOpenNoTopic: () {
@@ -812,6 +887,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
             showUnfiledOnly = true;
             showAllNotes = false;
             showPinnedOnly = false;
+            _showFolderList = false;
           });
         },
       ),
@@ -837,14 +913,25 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
 
   Future<void> _deleteTopicsFromStructure(List<Note> selected) async {
     if (selected.isEmpty) return;
+    for (final note in selected) {
+      trashEntries.add(TrashEntry(
+        id: 'note-${note.id}-${DateTime.now().microsecondsSinceEpoch}',
+        deletedAt: DateTime.now(),
+        note: note,
+        pinnedNoteIds: pinnedNoteIds.contains(note.id) ? [note.id] : const [],
+      ));
+    }
+    await persistTrash();
     final ids = selected.map((note) => note.id).toSet();
     setState(() {
       notes.removeWhere((note) => ids.contains(note.id));
+      pinnedNoteIds.removeAll(ids);
       if (featuredNote != null && ids.contains(featuredNote!.id)) {
         _assignRandomFeaturedQuote(notes);
       }
     });
     await persist();
+    await persistPinnedNotes();
   }
 
   Future<void> _renameFolderFromStructure(NoteFolder folder) async {
@@ -880,46 +967,25 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   }
 
   Future<void> _deleteFolderFromStructure(NoteFolder folder) async {
-    final dependentNotes = notes.where((note) => note.folderId == folder.id).toList();
+    final dependentNotes = notes.where((note) => note.folderId == folder.id).length;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
-          title: const Text('حذف پوشه'),
+          title: const Text('انتقال پوشه به سطل زباله'),
           content: Text(
-            dependentNotes.isEmpty
-                ? 'پوشه «${folder.name}» حذف شود؟'
-                : 'پوشه «${folder.name}» دارای ${dependentNotes.length} موضوع است. پوشه حذف و موضوع‌ها به بخش بدون پوشه منتقل شوند؟ خود موضوع‌ها و محتوایشان حذف نمی‌شوند.',
+            'پوشه «${folder.name}» به همراه $dependentNotes یادداشت و تصاویرشان به سطل زباله منتقل می‌شود و قابل بازیابی خواهد بود.',
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('انصراف')),
-            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('حذف پوشه')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('ادامه')),
           ],
         ),
       ),
     );
-    if (confirmed != true) return;
-    setState(() {
-      folders.removeWhere((item) => item.id == folder.id);
-      pinnedFolderIds.remove(folder.id);
-      if (selectedFolderId == folder.id) {
-        selectedFolderId = null;
-        showUnfiledOnly = true;
-      }
-      for (var i = 0; i < notes.length; i++) {
-        final note = notes[i];
-        if (note.folderId != folder.id) continue;
-        notes[i] = Note(
-          note.id, note.title, note.body, note.updated, List.of(note.images),
-          note.themeColor, note.themeTextColor, note.themeFontFamily, null,
-          List.of(note.audios), note.backgroundImagePath,
-        );
-      }
-    });
-    await persistFolders();
-    await persist();
-    await persistPinnedFolders();
+    if (confirmed != true || !mounted) return;
+    await _moveFolderToTrash(folder);
   }
 
   Future<void> _openWidgetSettings() async {
@@ -942,6 +1008,168 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         ),
       ),
     );
+  }
+
+  Future<void> _openSettingsMenu() async {
+    String? selectedAction;
+    bool? nextThemeMode;
+    bool? nextCardMode;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, updateDialog) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: const Text('تنظیمات'),
+            contentPadding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+            content: SizedBox(
+              width: 310,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SwitchListTile.adaptive(
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                    title: const Text('تم تصادفی / تم انتخابی'),
+                    subtitle: Text((nextThemeMode ?? globalThemeApplied) ? 'تم انتخابی' : 'تم تصادفی'),
+                    value: nextThemeMode ?? globalThemeApplied,
+                    onChanged: (value) {
+                      updateDialog(() => nextThemeMode = value);
+                    },
+                  ),
+                  SwitchListTile.adaptive(
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                    title: const Text('نمایش کامل کارت / نمایش خلاصه کارت'),
+                    subtitle: Text((nextCardMode ?? fullCardPreview) ? 'نمایش کامل کارت' : 'نمایش خلاصه کارت'),
+                    value: nextCardMode ?? fullCardPreview,
+                    onChanged: (value) {
+                      updateDialog(() => nextCardMode = value);
+                    },
+                  ),
+                  const Divider(height: 8),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.palette_outlined),
+                    title: const Text('مدیریت تم'),
+                    onTap: () {
+                      selectedAction = 'themes';
+                      Navigator.pop(dialogContext);
+                    },
+                  ),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.import_export_rounded),
+                    title: const Text('مدیریت ورود و خروج'),
+                    onTap: () {
+                      selectedAction = 'import_export';
+                      Navigator.pop(dialogContext);
+                    },
+                  ),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.widgets_outlined),
+                    title: const Text('تنظیمات ویجت'),
+                    onTap: () {
+                      selectedAction = 'widget_settings';
+                      Navigator.pop(dialogContext);
+                    },
+                  ),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.delete_outline),
+                    title: Text('سطل زباله (${trashEntries.length})'),
+                    onTap: () {
+                      selectedAction = 'trash';
+                      Navigator.pop(dialogContext);
+                    },
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('بستن'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (nextThemeMode != null && nextThemeMode != globalThemeApplied) {
+      await _applyThemeToAllNotes(randomize: nextThemeMode == false);
+    }
+    if (!mounted) return;
+    if (nextCardMode != null && nextCardMode != fullCardPreview) {
+      await _setFullCardPreview(nextCardMode == true);
+    }
+    if (!mounted) return;
+    if (selectedAction == 'themes') {
+      await manageThemes();
+    } else if (selectedAction == 'import_export') {
+      await _openImportExportMenu();
+    } else if (selectedAction == 'trash') {
+      await _openTrash();
+    } else if (selectedAction == 'widget_settings') {
+      await _openWidgetSettings();
+    }
+  }
+
+  Future<void> _openImportExportMenu() async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const ListTile(
+                title: Text('مدیریت ورود و خروج', style: TextStyle(fontWeight: FontWeight.bold)),
+              ),
+              ListTile(
+                leading: const Icon(Icons.backup_outlined),
+                title: const Text('خروجی فایل پشتیبان'),
+                onTap: () => Navigator.pop(sheetContext, 'backup_export'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.settings_backup_restore),
+                title: const Text('ورود فایل پشتیبان'),
+                onTap: () => Navigator.pop(sheetContext, 'backup_import'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.file_download_outlined),
+                title: const Text('خروجی Word'),
+                onTap: () => Navigator.pop(sheetContext, 'word_export'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.file_open_outlined),
+                title: const Text('ورود Word'),
+                onTap: () => Navigator.pop(sheetContext, 'word_import'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    switch (action) {
+      case 'backup_export':
+        await createBackup();
+        break;
+      case 'backup_import':
+        await restoreBackup();
+        break;
+      case 'word_export':
+        await exportDocx(notes);
+        break;
+      case 'word_import':
+        await importDocx();
+        break;
+    }
   }
 
   Future<void> manageThemes() async {
@@ -1028,56 +1256,6 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(message)));
     }
   }
-  Note? _randomNote(List<Note> source, {String? excludeId}) {
-    if (source.isEmpty) return null;
-    final candidates = excludeId == null ? source : source.where((note) => note.id != excludeId).toList();
-    final pool = candidates.isEmpty ? source : candidates;
-    return pool[Random().nextInt(pool.length)];
-  }
-
-  Widget _folderFilterChip({
-    required String label,
-    required bool selected,
-    required VoidCallback onTap,
-    IconData? icon,
-  }) {
-    final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: selected ? scheme.primaryContainer : scheme.surfaceContainerHighest.withValues(alpha: .55),
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: selected ? scheme.primary.withValues(alpha: .55) : scheme.outlineVariant.withValues(alpha: .55),
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (icon != null) ...[
-                Icon(icon, size: 15, color: selected ? scheme.onPrimaryContainer : scheme.onSurfaceVariant),
-                if (label.isNotEmpty) const SizedBox(width: 5),
-              ],
-              if (label.isNotEmpty) Text(
-                label,
-                style: TextStyle(
-                  color: selected ? scheme.onPrimaryContainer : scheme.onSurfaceVariant,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  fontSize: 12,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   List<Note> get filtered {
     final q=search.text.trim().toLowerCase();
     final list=notes.where((n) =>
@@ -1090,7 +1268,8 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
               : showAllNotes
                   ? true
                   : showUnfiledOnly
-                      ? (n.folderId == null || n.title.trim().isEmpty)
+                      ? (!pinnedNoteIds.contains(n.id) &&
+                          (n.folderId == null || n.title.trim().isEmpty))
                       : selectedFolderId != null && n.folderId == selectedFolderId)) &&
       (n.title.toLowerCase().contains(q) || _notePlainText(n.body).toLowerCase().contains(q))
     ).toList();
@@ -1197,29 +1376,40 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   void _clearSelection() => setState(_selectedNoteIds.clear);
 
   Future<void> _deleteSelectedNotes() async {
-    final selected = _selectedNotes;
+    final selected = List<Note>.of(_selectedNotes);
     if (selected.isEmpty) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('حذف گروهی یادداشت‌ها'),
-        content: Text('آیا از حذف ${selected.length} یادداشت انتخاب‌شده مطمئن هستی؟'),
+        title: const Text('انتقال گروهی به سطل زباله'),
+        content: Text('${selected.length} یادداشت به همراه تصاویرشان به سطل زباله منتقل شوند؟'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('انصراف')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('حذف')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('انتقال')),
         ],
       ),
     );
     if (confirmed != true) return;
+    for (final note in selected) {
+      trashEntries.add(TrashEntry(
+        id: 'note-${note.id}-${DateTime.now().microsecondsSinceEpoch}',
+        deletedAt: DateTime.now(),
+        note: note,
+        pinnedNoteIds: pinnedNoteIds.contains(note.id) ? [note.id] : const [],
+      ));
+    }
+    await persistTrash();
     final ids = selected.map((note) => note.id).toSet();
     setState(() {
       notes.removeWhere((note) => ids.contains(note.id));
+      pinnedNoteIds.removeAll(ids);
       _selectedNoteIds.clear();
       if (featuredNote != null && ids.contains(featuredNote!.id)) {
-        _assignRandomFeaturedQuote(notes, excludeTitle: featuredNote?.title.trim());
+        _assignRandomFeaturedQuote(notes);
       }
     });
     await persist();
+    await persistPinnedNotes();
   }
 
   Future<void> _moveSelectedNotes() async {
@@ -1498,6 +1688,248 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     }
   }
 
+  Set<String> _noteImagePaths(Note note) {
+    final paths = <String>{
+      ...note.images,
+      if (note.backgroundImagePath != null) note.backgroundImagePath!,
+    };
+    if (note.body.startsWith(_quillNoteMarker)) {
+      try {
+        final operations = jsonDecode(note.body.substring(_quillNoteMarker.length)) as List;
+        for (final raw in operations) {
+          if (raw is! Map) continue;
+          final insert = raw['insert'];
+          if (insert is Map && insert['image'] is String) {
+            final path = insert['image'] as String;
+            if (!path.startsWith('http')) paths.add(path);
+          }
+        }
+      } catch (_) {}
+    } else {
+      for (final block in _decodeNoteBlocks(note.body)) {
+        if (block['type'] == 'image' && block['path'] is String) {
+          paths.add(block['path'] as String);
+        }
+      }
+    }
+    return paths;
+  }
+
+  String _normalizeLocalImagePath(String path) {
+    if (!path.startsWith('file://')) return path;
+    try {
+      return Uri.parse(path).toFilePath();
+    } catch (_) {
+      return path;
+    }
+  }
+
+  Future<void> _deleteNoteImageFiles(
+    Iterable<Note> source, {
+    Set<String> protectedPaths = const <String>{},
+  }) async {
+    final documents = await getApplicationDocumentsDirectory();
+    final ownedPrefix = '${documents.path}${Platform.pathSeparator}';
+    final protected = protectedPaths.map(_normalizeLocalImagePath).toSet();
+    final paths = source
+        .expand(_noteImagePaths)
+        .map(_normalizeLocalImagePath)
+        .toSet()
+      ..removeAll(protected);
+    for (final path in paths) {
+      if (!path.startsWith(ownedPrefix)) continue;
+      final file = File(path);
+      if (await file.exists()) {
+        try {
+          await file.delete();
+        } catch (error) {
+          debugPrint('Unable to delete trashed image $path: $error');
+        }
+      }
+    }
+  }
+
+  Future<void> _openTrash() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => TrashPage(
+          entries: List<TrashEntry>.of(trashEntries),
+          onRestore: _restoreTrashEntry,
+          onDeleteForever: _deleteTrashEntryForever,
+          onEmptyTrash: _emptyTrash,
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _restoreTrashEntry(TrashEntry entry) async {
+    if (entry.isFolder) {
+      final folderAlreadyRestored = folders.any(
+        (folder) => folder.id == entry.folder!.id,
+      );
+      final existingIds = notes.map((note) => note.id).toSet();
+      final restoredNotes = entry.folderNotes
+          .where((note) => !existingIds.contains(note.id))
+          .toList();
+      setState(() {
+        if (!folderAlreadyRestored) folders.add(entry.folder!);
+        notes.addAll(restoredNotes);
+        if (entry.folderWasPinned) pinnedFolderIds.add(entry.folder!.id);
+        pinnedNoteIds.addAll(entry.pinnedNoteIds);
+        _assignRandomFeaturedQuote(notes);
+      });
+      await persistFolders();
+      await persist();
+      await persistPinnedFolders();
+      await persistPinnedNotes();
+    } else {
+      final note = entry.note!;
+      final folderExists = note.folderId == null ||
+          folders.any((folder) => folder.id == note.folderId);
+      final parentFolderIsInTrash = note.folderId != null &&
+          trashEntries.any((item) =>
+              item.isFolder && item.folder!.id == note.folderId);
+      if (!folderExists && parentFolderIsInTrash) {
+        throw StateError('ابتدا پوشه مربوط به این یادداشت را بازیابی کن.');
+      }
+      final restoredNote = folderExists
+          ? note
+          : Note(
+              note.id,
+              note.title,
+              note.body,
+              note.updated,
+              List<String>.of(note.images),
+              note.themeColor,
+              note.themeTextColor,
+              note.themeFontFamily,
+              null,
+              List<String>.of(note.audios),
+              note.backgroundImagePath,
+            );
+      final noteAlreadyRestored = notes.any((item) => item.id == note.id);
+      setState(() {
+        if (!noteAlreadyRestored) notes.add(restoredNote);
+        if (entry.pinnedNoteIds.contains(note.id)) {
+          pinnedNoteIds.add(note.id);
+        }
+        _assignRandomFeaturedQuote(notes);
+      });
+      await persist();
+      await persistPinnedNotes();
+    }
+    trashEntries.removeWhere((item) => item.id == entry.id);
+    await persistTrash();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            entry.isFolder
+                ? 'پوشه و یادداشت‌های آن بازیابی شدند.'
+                : (entry.note!.folderId != null &&
+                        !folders.any((folder) => folder.id == entry.note!.folderId)
+                    ? 'یادداشت بازیابی شد و چون پوشه‌اش در دسترس نبود، به بدون موضوع منتقل شد.'
+                    : 'یادداشت بازیابی شد.'),
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _deleteTrashEntryForever(TrashEntry entry) async {
+    final deletedNotes = entry.isFolder ? entry.folderNotes : <Note>[entry.note!];
+    final protectedNotes = <Note>[
+      ...notes,
+      for (final other in trashEntries)
+        if (other.id != entry.id)
+          if (other.isFolder) ...other.folderNotes else other.note!,
+    ];
+    trashEntries.removeWhere((item) => item.id == entry.id);
+    await persistTrash();
+    await _deleteNoteImageFiles(
+      deletedNotes,
+      protectedPaths: protectedNotes.expand(_noteImagePaths).toSet(),
+    );
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('مورد برای همیشه حذف شد.')),
+      );
+    }
+  }
+
+  Future<void> _emptyTrash() async {
+    final allTrashedNotes = <Note>[
+      for (final entry in trashEntries)
+        if (entry.isFolder) ...entry.folderNotes else entry.note!,
+    ];
+    final protectedPaths = notes.expand(_noteImagePaths).toSet();
+    trashEntries.clear();
+    await persistTrash();
+    await _deleteNoteImageFiles(
+      allTrashedNotes,
+      protectedPaths: protectedPaths,
+    );
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('سطل زباله تخلیه شد.')),
+      );
+    }
+  }
+
+  Future<void> _moveNoteToTrash(Note note) async {
+    final entry = TrashEntry(
+      id: 'note-${note.id}-${DateTime.now().microsecondsSinceEpoch}',
+      deletedAt: DateTime.now(),
+      note: note,
+      pinnedNoteIds: pinnedNoteIds.contains(note.id) ? [note.id] : const [],
+    );
+    trashEntries.add(entry);
+    await persistTrash();
+    setState(() {
+      notes.removeWhere((item) => item.id == note.id);
+      pinnedNoteIds.remove(note.id);
+      if (featuredNote?.id == note.id) _assignRandomFeaturedQuote(notes);
+    });
+    await persist();
+    await persistPinnedNotes();
+  }
+
+  Future<void> _moveFolderToTrash(NoteFolder folder) async {
+    final folderNotes = notes.where((note) => note.folderId == folder.id).toList();
+    final entry = TrashEntry(
+      id: 'folder-${folder.id}-${DateTime.now().microsecondsSinceEpoch}',
+      deletedAt: DateTime.now(),
+      folder: folder,
+      folderNotes: folderNotes,
+      folderWasPinned: pinnedFolderIds.contains(folder.id),
+      pinnedNoteIds: folderNotes
+          .where((note) => pinnedNoteIds.contains(note.id))
+          .map((note) => note.id)
+          .toList(),
+    );
+    trashEntries.add(entry);
+    await persistTrash();
+    setState(() {
+      folders.removeWhere((item) => item.id == folder.id);
+      notes.removeWhere((note) => note.folderId == folder.id);
+      pinnedFolderIds.remove(folder.id);
+      pinnedNoteIds.removeAll(entry.pinnedNoteIds);
+      if (selectedFolderId == folder.id) {
+        selectedFolderId = null;
+        showUnfiledOnly = true;
+        showAllNotes = false;
+      }
+      if (featuredNote != null && folderNotes.any((note) => note.id == featuredNote!.id)) {
+        _assignRandomFeaturedQuote(notes);
+      }
+    });
+    await persistFolders();
+    await persist();
+    await persistPinnedFolders();
+    await persistPinnedNotes();
+  }
+
   Future<void> remove(Note n) async {
     await removeWithResult(n);
   }
@@ -1506,8 +1938,8 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     final yes = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('حذف یادداشت؟'),
-        content: const Text('این یادداشت حذف خواهد شد.'),
+        title: const Text('انتقال یادداشت به سطل زباله؟'),
+        content: const Text('یادداشت به همراه تصاویرش به سطل زباله منتقل می‌شود و قابل بازیابی خواهد بود.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -1515,17 +1947,13 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('حذف'),
+            child: const Text('انتقال به سطل زباله'),
           ),
         ],
       ),
     );
     if (yes != true || !mounted) return false;
-    setState(() {
-      notes.removeWhere((item) => item.id == n.id);
-      if (featuredNote?.id == n.id) featuredNote = _randomNote(notes);
-    });
-    await persist();
+    await _moveNoteToTrash(n);
     return true;
   }
 
@@ -1792,24 +2220,70 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     }
   }
 
+  Note _remapBackupNote(Note note, Map<String, String> restoredPaths) {
+    var body = note.body;
+    if (note.body.startsWith(_quillNoteMarker)) {
+      final delta = (jsonDecode(note.body.substring(_quillNoteMarker.length)) as List)
+          .map((rawOp) {
+        final op = Map<String, dynamic>.from(rawOp as Map);
+        if (op['insert'] is Map) {
+          final insert = Map<String, dynamic>.from(op['insert'] as Map);
+          final image = insert['image'];
+          if (image is String && restoredPaths.containsKey(image)) {
+            op['insert'] = {...insert, 'image': restoredPaths[image]};
+          }
+        }
+        return op;
+      }).toList();
+      body = '$_quillNoteMarker${jsonEncode(delta)}';
+    } else if (note.body.startsWith(_legacyRichNoteMarker)) {
+      final blocks = _decodeNoteBlocks(note.body).map((block) {
+        final path = block['path'];
+        if (block['type'] == 'image' && path is String && restoredPaths.containsKey(path)) {
+          return {...block, 'path': restoredPaths[path]};
+        }
+        return block;
+      }).toList();
+      body = '$_legacyRichNoteMarker${jsonEncode(blocks)}';
+    }
+    return Note(
+      note.id,
+      note.title,
+      body,
+      note.updated,
+      note.images.map((path) => restoredPaths[path] ?? path).toList(),
+      note.themeColor,
+      note.themeTextColor,
+      note.themeFontFamily,
+      note.folderId,
+      note.audios,
+      note.backgroundImagePath == null
+          ? null
+          : (restoredPaths[note.backgroundImagePath] ?? note.backgroundImagePath),
+    );
+  }
+
   Future<void> createBackup() async {
     try {
       final imageData = <String, String>{};
-      for (final note in notes) {
-        final paths = <String>{...note.images, if (note.backgroundImagePath != null) note.backgroundImagePath!, ..._decodeNoteBlocks(note.body)
-            .where((b) => b['type'] == 'image').map((b) => b['path'] as String),
-          if (note.body.startsWith(_quillNoteMarker)) ...((jsonDecode(note.body.substring(_quillNoteMarker.length)) as List)
-            .whereType<Map>().map((op) => op['insert']).whereType<Map>()
-            .map((insert) => insert['image']).whereType<String>().where((path) => !path.startsWith('http')))};
-        for (final path in paths) {
+      final backupNotes = <Note>[
+        ...notes,
+        for (final entry in trashEntries)
+          if (entry.isFolder) ...entry.folderNotes else entry.note!,
+      ];
+      for (final note in backupNotes) {
+        for (final path in _noteImagePaths(note)) {
           final file = File(path);
-          if (await file.exists()) imageData[path] = base64Encode(await file.readAsBytes());
+          if (await file.exists()) {
+            imageData[path] = base64Encode(await file.readAsBytes());
+          }
         }
       }
       final backup = jsonEncode({
         'format': 'persian_notebook_backup', 'version': 1,
         'createdAt': DateTime.now().toIso8601String(),
         'notes': notes.map((n) => n.toJson()).toList(),
+        'trashEntries': trashEntries.map((entry) => entry.toJson()).toList(),
         'folders': folders.map((f) => f.toJson()).toList(),
         'pinnedNoteIds': pinnedNoteIds.toList(),
         'pinnedFolderIds': pinnedFolderIds.toList(),
@@ -1828,7 +2302,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     try {
       final confirmed = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
         title: const Text('بازیابی نسخه پشتیبان؟'),
-        content: const Text('یادداشت‌ها، پوشه‌ها و تم‌های فعلی با اطلاعات فایل پشتیبان جایگزین می‌شوند.'),
+        content: const Text('یادداشت‌ها، پوشه‌ها، تم‌ها و سطل زباله فعلی با اطلاعات فایل پشتیبان جایگزین می‌شوند.'),
         actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('انصراف')), FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('ادامه'))],
       ));
       if (confirmed != true) return;
@@ -1852,38 +2326,35 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         await File(newPath).writeAsBytes(base64Decode(entry.value as String));
         restoredPaths[oldPath] = newPath;
       }
-      final restoredNotes = (data['notes'] as List).map((raw) {
-        final n = Note.fromJson(Map<String, dynamic>.from(raw));
-        var body = n.body;
-        if (n.body.startsWith('__quill_note_v1__')) {
-          final delta = (jsonDecode(n.body.substring('__quill_note_v1__'.length)) as List).map((rawOp) {
-            final op = Map<String, dynamic>.from(rawOp as Map);
-            if (op['insert'] is Map) {
-              final insert = Map<String, dynamic>.from(op['insert'] as Map);
-              final image = insert['image'];
-              if (image is String && restoredPaths.containsKey(image)) {
-                op['insert'] = {...insert, 'image': restoredPaths[image]};
-              }
-            }
-            return op;
-          }).toList();
-          body = '__quill_note_v1__${jsonEncode(delta)}';
-        } else if (n.body.startsWith('__rich_note_v1__')) {
-          final blocks = _decodeNoteBlocks(n.body).map((block) {
-            if (block['type'] == 'image' && restoredPaths.containsKey(block['path'])) {
-              return {...block, 'path': restoredPaths[block['path']]};
-            }
-            return block;
-          }).toList();
-          body = '__rich_note_v1__${jsonEncode(blocks)}';
-        }
-        return Note(n.id, n.title, body, n.updated,
-          n.images.map((path) => restoredPaths[path] ?? path).toList(),
-          n.themeColor, n.themeTextColor, n.themeFontFamily, n.folderId, n.audios,
-          n.backgroundImagePath == null ? null : (restoredPaths[n.backgroundImagePath] ?? n.backgroundImagePath));
-      }).toList();
+      final restoredNotes = (data['notes'] as List)
+          .map((raw) => _remapBackupNote(
+                Note.fromJson(Map<String, dynamic>.from(raw)),
+                restoredPaths,
+              ))
+          .toList();
+      final restoredTrashEntries = (data['trashEntries'] as List? ?? const [])
+          .map((raw) => TrashEntry.fromJson(Map<String, dynamic>.from(raw)))
+          .map((entry) => entry.isFolder
+              ? TrashEntry(
+                  id: entry.id,
+                  deletedAt: entry.deletedAt,
+                  folder: entry.folder,
+                  folderNotes: entry.folderNotes
+                      .map((note) => _remapBackupNote(note, restoredPaths))
+                      .toList(),
+                  folderWasPinned: entry.folderWasPinned,
+                  pinnedNoteIds: entry.pinnedNoteIds,
+                )
+              : TrashEntry(
+                  id: entry.id,
+                  deletedAt: entry.deletedAt,
+                  note: _remapBackupNote(entry.note!, restoredPaths),
+                  pinnedNoteIds: entry.pinnedNoteIds,
+                ))
+          .toList();
       setState(() {
         notes..clear()..addAll(restoredNotes);
+        trashEntries..clear()..addAll(restoredTrashEntries);
         folders..clear()..addAll((data['folders'] as List? ?? []).map((e) => NoteFolder.fromJson(Map<String, dynamic>.from(e))));
         themes..clear()..addAll((data['themes'] as List? ?? []).map((e) => NoteTheme.fromJson(Map<String, dynamic>.from(e))));
         if (themes.isEmpty) themes.addAll(defaultThemes);
@@ -1896,6 +2367,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         textColorPalette..clear()..addAll(List<int>.from(data['textColorPalette'] ?? const []));
       });
       await persist(); await persistFolders(); await persistThemes();
+      await persistTrash();
       await persistPinnedNotes(); await persistPinnedFolders();
       await repository.saveTextColorPalette(textColorPalette);
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('نسخه پشتیبان با موفقیت بازیابی شد')));
@@ -2113,7 +2585,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
           value: 'delete',
           height: 38,
           padding: EdgeInsets.symmetric(horizontal: 10),
-          child: _CompactNoteMenuItem(icon: Icons.delete_outline, label: 'حذف یادداشت', isDestructive: true),
+          child: _CompactNoteMenuItem(icon: Icons.delete_outline, label: 'انتقال به سطل زباله', isDestructive: true),
         ),
       ],
     );
@@ -2155,71 +2627,264 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     }
   }
 
+  Widget _buildFolderListPanel() {
+    final visibleFolders = List<NoteFolder>.of(folders)
+      ..sort((a, b) {
+        final pinOrder = (pinnedFolderIds.contains(b.id) ? 1 : 0)
+            .compareTo(pinnedFolderIds.contains(a.id) ? 1 : 0);
+        return pinOrder != 0 ? pinOrder : a.name.compareTo(b.name);
+      });
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      elevation: 12,
+      color: scheme.surface,
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            child: Row(
+              children: [
+                const Spacer(),
+                const Text('انتخاب پوشه', style: TextStyle(fontWeight: FontWeight.w600)),
+                IconButton(
+                  tooltip: 'بستن فهرست پوشه‌ها',
+                  onPressed: () => setState(() => _showFolderList = false),
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 220),
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              children: [
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.notes_outlined),
+                  title: const Text('همه یادداشت‌ها'),
+                  selected: showAllNotes && !showPinnedOnly,
+                  onTap: () => setState(() {
+                    selectedFolderId = null;
+                    showUnfiledOnly = false;
+                    showAllNotes = true;
+                    showPinnedOnly = false;
+                    _showFolderList = false;
+                  }),
+                ),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.inbox_outlined),
+                  title: const Text('بدون موضوع'),
+                  selected: showUnfiledOnly && !showPinnedOnly,
+                  onTap: () => setState(() {
+                    selectedFolderId = null;
+                    showUnfiledOnly = true;
+                    showAllNotes = false;
+                    showPinnedOnly = false;
+                    _showFolderList = false;
+                  }),
+                ),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.push_pin_outlined),
+                  title: const Text('سنجاق‌شده‌ها'),
+                  selected: showPinnedOnly,
+                  onTap: () => setState(() {
+                    selectedFolderId = null;
+                    showUnfiledOnly = false;
+                    showAllNotes = false;
+                    showPinnedOnly = true;
+                    _showFolderList = false;
+                  }),
+                ),
+                const Divider(height: 1),
+                for (final folder in visibleFolders)
+                  ListTile(
+                    dense: true,
+                    leading: Icon(
+                      pinnedFolderIds.contains(folder.id)
+                          ? Icons.push_pin_rounded
+                          : Icons.folder_outlined,
+                    ),
+                    title: Text(folder.name),
+                    selected: selectedFolderId == folder.id && !showPinnedOnly,
+                    onTap: () => setState(() {
+                      selectedFolderId = folder.id;
+                      showUnfiledOnly = false;
+                      showAllNotes = false;
+                      showPinnedOnly = false;
+                      _showFolderList = false;
+                    }),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   String date(DateTime d) => '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')}';
   @override
-  void dispose(){_cancelNoteHold();WidgetsBinding.instance.removeObserver(this);search.dispose();noteAudioPlayer.dispose();super.dispose();}
+  void dispose(){
+    _cancelNoteHold();
+    _smartQuoteHoldTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    search.dispose();
+    noteAudioPlayer.dispose();
+    super.dispose();
+  }
   @override
   Widget build(BuildContext context){
     final items=filtered;
-    final visibleFolders=List<NoteFolder>.of(folders)..sort((a,b){
-      final pinOrder=(pinnedFolderIds.contains(b.id)?1:0).compareTo(pinnedFolderIds.contains(a.id)?1:0);
-      return pinOrder!=0?pinOrder:a.name.compareTo(b.name);
-    });
     return Directionality(textDirection:TextDirection.rtl,child:Scaffold(
-      appBar:AppBar(title:_selectionMode ? Text('${_selectedNoteIds.length} یادداشت انتخاب‌شده',style:const TextStyle(fontWeight:FontWeight.bold)) : null,leading:_selectionMode?IconButton(tooltip:'لغو انتخاب',onPressed:_clearSelection,icon:const Icon(Icons.close)):null,actions:_selectionMode?[IconButton(tooltip:'انتخاب همه',onPressed:_selectAllVisibleNotes,icon:const Icon(Icons.select_all)),IconButton(tooltip:'تغییر تم گروهی',onPressed:_changeSelectedNotesTheme,icon:const Icon(Icons.palette_outlined)),IconButton(tooltip:'انتقال گروهی',onPressed:_moveSelectedNotes,icon:const Icon(Icons.drive_file_move_outline)),IconButton(tooltip:'خروجی گروهی DOCX',onPressed:_exportSelectedNotes,icon:const Icon(Icons.archive_outlined)),IconButton(tooltip:'حذف گروهی',onPressed:_deleteSelectedNotes,icon:const Icon(Icons.delete_outline,color:Colors.red))]:[PopupMenuButton<String>(tooltip:'گزینه‌های بیشتر',onSelected:(value){if(value=='widget_settings')_openWidgetSettings();if(value=='theme_random')_applyThemeToAllNotes(randomize:true);if(value=='theme_manage')manageThemes();if(value=='page_display_settings')managePageDisplaySettings();if(value=='import')importDocx();if(value=='export')exportDocx(notes);if(value=='backup')createBackup();if(value=='restore')restoreBackup();if(value=='preview_full')_setFullCardPreview(true);if(value=='preview_summary')_setFullCardPreview(false);},itemBuilder:(context)=>[PopupMenuItem(value:'preview_full',child:ListTile(leading:Icon(Icons.view_agenda_outlined),title:Text('نمایش کامل کارت'))),PopupMenuItem(value:'preview_summary',child:ListTile(leading:Icon(Icons.view_stream_outlined),title:Text('نمایش خلاصه کارت'))),PopupMenuDivider(),PopupMenuItem<String>(value:'theme_manage',child:ListTile(leading:Icon(Icons.palette_outlined),title:Text('مدیریت تم'))),PopupMenuItem<String>(value:'widget_settings',child:ListTile(leading:Icon(Icons.widgets_outlined),title:Text('تنظیمات ویجت'))),PopupMenuItem<String>(value:'page_display_settings',child:ListTile(leading:Icon(Icons.auto_stories_outlined),title:Text('تنظیمات صفحه'))),PopupMenuItem(value:'theme_random',child:ListTile(leading:Icon(Icons.shuffle_rounded),title:Text('تم تصادفی برای همه نوشته‌ها'))),PopupMenuItem<String>(value:'theme_choose',onTap:(){WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _applyThemeToAllNotes(randomize:false); });},child:ListTile(leading:Icon(Icons.palette_outlined),title:Text('انتخاب یک تم برای همه نوشته‌ها'))),PopupMenuDivider(),PopupMenuItem(value:'import',child:ListTile(leading:Icon(Icons.file_open),title:Text('ورود گروهی DOCX'))),PopupMenuItem(value:'export',child:ListTile(leading:Icon(Icons.file_download),title:Text('خروجی گروهی DOCX'))),PopupMenuDivider(),PopupMenuItem(value:'backup',child:ListTile(leading:Icon(Icons.backup_outlined),title:Text('ساخت فایل پشتیبان'))),PopupMenuItem(value:'restore',child:ListTile(leading:Icon(Icons.settings_backup_restore),title:Text('بازیابی فایل پشتیبان')))])]),
+      appBar: AppBar(
+        title: _selectionMode
+            ? Text('${_selectedNoteIds.length} یادداشت انتخاب‌شده', style: const TextStyle(fontWeight: FontWeight.bold))
+            : null,
+        leading: _selectionMode
+            ? IconButton(tooltip: 'لغو انتخاب', onPressed: _clearSelection, icon: const Icon(Icons.close))
+            : null,
+        actions: _selectionMode
+            ? [
+                IconButton(tooltip: 'انتخاب همه', onPressed: _selectAllVisibleNotes, icon: const Icon(Icons.select_all)),
+                IconButton(tooltip: 'تغییر تم گروهی', onPressed: _changeSelectedNotesTheme, icon: const Icon(Icons.palette_outlined)),
+                IconButton(tooltip: 'انتقال گروهی', onPressed: _moveSelectedNotes, icon: const Icon(Icons.drive_file_move_outline)),
+                IconButton(tooltip: 'خروجی گروهی DOCX', onPressed: _exportSelectedNotes, icon: const Icon(Icons.archive_outlined)),
+                IconButton(tooltip: 'حذف گروهی', onPressed: _deleteSelectedNotes, icon: const Icon(Icons.delete_outline, color: Colors.red)),
+              ]
+            : [
+                IconButton(
+                  tooltip: 'مدیریت موضوعات',
+                  onPressed: loading ? null : _openStructureManager,
+                  icon: const Icon(Icons.account_tree_outlined),
+                ),
+                IconButton(
+                  tooltip: 'مدیریت پوشه‌ها',
+                  onPressed: loading ? null : manageFolders,
+                  icon: const Icon(Icons.folder_special_outlined),
+                ),
+                IconButton(
+                  tooltip: isSearchExpanded ? 'بستن جستجو' : 'جستجو',
+                  onPressed: () => setState(() {
+                    isSearchExpanded = !isSearchExpanded;
+                    if (!isSearchExpanded) search.clear();
+                  }),
+                  icon: Icon(isSearchExpanded ? Icons.close : Icons.search),
+                ),
+                IconButton(tooltip: 'تنظیمات', onPressed: _openSettingsMenu, icon: const Icon(Icons.settings_outlined)),
+              ],
+      ),
       // In this RTL page, startFloat anchors the action group to the
       // physical right edge. The first child is therefore the rightmost one.
       floatingActionButtonLocation: FloatingActionButtonLocation.startFloat,
       floatingActionButton: Padding(
         padding: const EdgeInsets.only(right: 10, bottom: 10),
-        child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Transform.scale(
-            scale: 1.12,
-            child: ClipOval(
-              child: FloatingActionButton(
-              heroTag: 'randomFeaturedNote',
-              backgroundColor: Theme.of(context).colorScheme.primary,
-              foregroundColor: Theme.of(context).colorScheme.onPrimary,
-              shape: const CircleBorder(),
-              onPressed: notes.isEmpty ? null : _refreshFeaturedNote,
-              tooltip: 'نمایش عنوان تصادفی بعدی',
-              child: const Icon(Icons.shuffle_rounded, size: 34),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (_showFolderList)
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.sizeOf(context).width - 20,
+                ),
+                child: SizedBox(
+                  width: 320,
+                  child: _buildFolderListPanel(),
+                ),
               ),
+            if (_showFolderList) const SizedBox(height: 10),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Listener(
+                  onPointerDown: _startSmartQuoteHold,
+                  onPointerMove: _moveSmartQuoteHold,
+                  onPointerUp: (_) => _endSmartQuoteHold(),
+                  onPointerCancel: (_) => _endSmartQuoteHold(cancelled: true),
+                  child: Transform.scale(
+                    scale: 1.12,
+                    child: ClipOval(
+                      child: FloatingActionButton(
+                        heroTag: 'randomFeaturedNote',
+                        backgroundColor: Theme.of(context).colorScheme.primary,
+                        foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                        shape: const CircleBorder(),
+                        onPressed: notes.isEmpty && !_smartQuoteLongPressTriggered
+                            ? null
+                            : _handleRandomButtonTap,
+                        tooltip: 'لمس: تصادفی · نگه‌داشتن ۲ ثانیه: مخفی/نمایش کارت',
+                        child: const Icon(Icons.shuffle_rounded, size: 34),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Transform.scale(
+                  scale: 1.12,
+                  child: ClipOval(
+                    child: FloatingActionButton(
+                      heroTag: 'newNote',
+                      backgroundColor: Theme.of(context).colorScheme.primary,
+                      foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                      shape: const CircleBorder(),
+                      onPressed: () => edit(),
+                      tooltip: 'یادداشت جدید',
+                      child: const Icon(Icons.add_rounded, size: 38),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Transform.scale(
+                  scale: 1.12,
+                  child: ClipOval(
+                    child: FloatingActionButton(
+                      heroTag: 'folderList',
+                      backgroundColor: Theme.of(context).colorScheme.primary,
+                      foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                      shape: const CircleBorder(),
+                      onPressed: () => setState(() => _showFolderList = !_showFolderList),
+                      tooltip: _showFolderList ? 'بستن فهرست پوشه‌ها' : 'نمایش پوشه‌ها',
+                      child: Icon(
+                        _showFolderList ? Icons.folder_open_rounded : Icons.folder_rounded,
+                        size: 30,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
-          const SizedBox(width: 12),
-          Transform.scale(
-            scale: 1.12,
-            child: ClipOval(
-              child: FloatingActionButton(
-              heroTag: 'newNote',
-              backgroundColor: Theme.of(context).colorScheme.primary,
-              foregroundColor: Theme.of(context).colorScheme.onPrimary,
-              shape: const CircleBorder(),
-              onPressed: () => edit(),
-              tooltip: 'یادداشت جدید',
-              child: const Icon(Icons.add_rounded, size: 38),
-              ),
-            ),
-          ),
-        ],
+          ],
         ),
       ),
-      body:SafeArea(child:Column(children:[
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
-          child: Card(
-            child: ListTile(
-              leading: const Icon(Icons.account_tree_outlined),
-              title: const Text('مدیریت موضوعات', style: TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: Text(loading ? 'در حال بارگذاری اطلاعات...' : '${folders.length} پوشه · ${notes.length} موضوع'),
-              onTap: loading ? null : _openStructureManager,
+      body: SafeArea(
+        bottom: false,
+        child: Stack(
+          children: [
+            Column(children: [
+        if (isSearchExpanded)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            child: TextField(
+              controller: search,
+              autofocus: true,
+              textInputAction: TextInputAction.search,
+              decoration: const InputDecoration(
+                hintText: 'جستجو در همه یادداشت‌ها',
+                isDense: true,
+                prefixIcon: Icon(Icons.search),
+                border: OutlineInputBorder(),
+              ),
             ),
           ),
-        ),
-        if(!loading && showSmartQuoteCard && featuredNote != null)
+        if(!loading && showSmartQuoteCard && !_smartQuoteCardHidden && featuredNote != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
             child: Builder(builder: (context) {
@@ -2275,128 +2940,6 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
               );
             }),
           ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  IconButton(
-                    tooltip: 'جستجو',
-                    onPressed: () {
-                      final expandSearch = !isSearchExpanded;
-                      setState(() => isSearchExpanded = expandSearch);
-                      if (!expandSearch) {
-                        search.clear();
-                        FocusScope.of(context).unfocus();
-                      }
-                    },
-                    icon: const Icon(Icons.search),
-                  ),
-                  Expanded(
-                    child: isSearchExpanded
-                        ? TextField(
-                            controller: search,
-                            autofocus: true,
-                            textInputAction: TextInputAction.search,
-                            onSubmitted: (_) {
-                              setState(() {
-                                isSearchExpanded = false;
-                                search.clear();
-                              });
-                              FocusScope.of(context).unfocus();
-                            },
-                            decoration: InputDecoration(
-                              hintText: 'جستجو',
-                              filled: true,
-                              fillColor: Colors.white,
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(16),
-                                borderSide: BorderSide.none,
-                              ),
-                            ),
-                          )
-                        : SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(
-                              children: [
-                                Padding(
-                                  padding: const EdgeInsets.only(left: 8),
-                                  child: _folderFilterChip(
-                                    label: 'همه',
-                                    selected: showAllNotes && !showPinnedOnly,
-                                    onTap: () => setState(() {
-                                      selectedFolderId = null;
-                                      showUnfiledOnly = false;
-                                      showAllNotes = true;
-                                      showPinnedOnly = false;
-                                    }),
-                                  ),
-                                ),
-                                Padding(
-                                  padding: const EdgeInsets.only(left: 8),
-                                  child: _folderFilterChip(
-                                    label: 'بدون موضوع',
-                                    selected: showUnfiledOnly && !showPinnedOnly,
-                                    onTap: () => setState(() {
-                                      selectedFolderId = null;
-                                      showUnfiledOnly = true;
-                                      showAllNotes = false;
-                                      showPinnedOnly = false;
-                                    }),
-                                    icon: Icons.inbox_outlined,
-                                  ),
-                                ),
-                                Padding(
-                                  padding: const EdgeInsets.only(left: 8),
-                                  child: _folderFilterChip(
-                                    label: 'سنجاق‌شده‌ها',
-                                    selected: showPinnedOnly,
-                                    onTap: () => setState(() {
-                                      selectedFolderId = null;
-                                      showUnfiledOnly = false;
-                                      showAllNotes = false;
-                                      showPinnedOnly = true;
-                                    }),
-                                    icon: Icons.push_pin_rounded,
-                                  ),
-                                ),
-                                ...visibleFolders.map((folder) => Padding(
-                                  padding: const EdgeInsets.only(left: 8),
-                                  child: _folderFilterChip(
-                                    label: folder.name,
-                                    selected: selectedFolderId == folder.id && !showPinnedOnly,
-                                    onTap: () => setState(() {
-                                      selectedFolderId = folder.id;
-                                      showUnfiledOnly = false;
-                                      showAllNotes = false;
-                                      showPinnedOnly = false;
-                                    }),
-                                    icon: pinnedFolderIds.contains(folder.id)
-                                        ? Icons.push_pin_rounded
-                                        : Icons.folder_outlined,
-                                  ),
-                                )),
-                                Padding(
-                                  padding: const EdgeInsets.only(left: 8),
-                                  child: _folderFilterChip(
-                                    label: '',
-                                    selected: false,
-                                    onTap: manageFolders,
-                                    icon: Icons.folder_special_outlined,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-            ],
-          ),
-        ),
         Expanded(child:loading?const Center(child:CircularProgressIndicator()):items.isEmpty
           ? const SizedBox.shrink()
           :ListView.separated(padding:const EdgeInsets.fromLTRB(20,0,20,100),itemCount:items.length,separatorBuilder: (_, _) => const SizedBox(height: 10),itemBuilder:(_,i){
@@ -2648,7 +3191,10 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
               ),
             );
           })),
-      ])),
+            ]),
+          ],
+        ),
+      ),
     ));
   }
 }
@@ -2740,11 +3286,11 @@ class _FolderManagerDialogState extends State<FolderManagerDialog> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => Directionality(textDirection: TextDirection.rtl, child: AlertDialog(
-        title: const Text('حذف پوشه'),
-        content: Text('پوشه «${folder.name}» حذف شود؟ یادداشت‌های آن به بخش بدون پوشه منتقل می‌شوند.'),
+        title: const Text('انتقال پوشه به سطل زباله'),
+        content: Text('پوشه «${folder.name}» به همراه تمام یادداشت‌ها و تصاویرش به سطل زباله منتقل می‌شود و قابل بازیابی خواهد بود.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('انصراف')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('حذف')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('انتقال به سطل زباله')),
         ],
       )),
     );
@@ -2884,10 +3430,13 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   late final TextEditingController title;
   late final quill.QuillController controller;
   late final FocusNode _editorFocusNode;
+  late final FocusNode _titleFocusNode;
   late final ScrollController _editorScrollController;
   late String draftId;
   Note? _activeNote;
   Timer? _autoSaveTimer;
+  Timer? _saveMessageTimer;
+  OverlayEntry? _saveMessageOverlay;
   final AudioRecorder recorder = AudioRecorder();
   final AudioPlayer audioPlayer = AudioPlayer();
   final List<String> audioPaths = [];
@@ -2896,10 +3445,9 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   List<int> _searchPositions = [];
   int _searchPositionIndex = 0;
   Note? _appendTarget;
-  String _titleQuery = '';
-  bool _showTitleSuggestions = false;
   bool _showAdditionalToolbar = false;
   bool isEditing = false;
+  bool _backSaveInProgress = false;
   DateTime? _lastPageTapAt;
   Offset? _lastPageTapPosition;
   Offset? _pagePointerDownPosition;
@@ -2986,6 +3534,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     // Keep editor focus and scrolling stable across autosave-driven rebuilds.
     // QuillEditor.basic creates its own FocusNode when none is supplied.
     _editorFocusNode = FocusNode();
+    _titleFocusNode = FocusNode();
     _editorScrollController = ScrollController();
     _loadGlobalEditorSettings();
     if (_activeNote == null) {
@@ -3396,65 +3945,6 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     if(value!=null){controller.formatSelection(quill.Attribute.fromKeyValue('size',value.toString()));}
   }
 
-  Future<void> _choosePreviousTitle() async {
-    final searchController = TextEditingController();
-    final titles = widget.previousTitles
-        .where((value) => value.trim().isNotEmpty)
-        .toSet()
-        .toList()
-      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-    final selectedTitle = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: StatefulBuilder(
-          builder: (dialogContext, refreshDialog) {
-            final query = searchController.text.trim().toLowerCase();
-            final matches = titles.where((value) => value.toLowerCase().contains(query)).toList();
-            return AlertDialog(
-              title: const Text('انتخاب عنوان قبلی'),
-              content: SizedBox(
-                width: double.maxFinite,
-                height: MediaQuery.sizeOf(dialogContext).height * .55,
-                child: Column(children: [
-                  TextField(
-                    controller: searchController,
-                    autofocus: true,
-                    decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.search),
-                      hintText: 'جستجوی عنوان‌ها',
-                    ),
-                    onChanged: (_) => refreshDialog(() {}),
-                  ),
-                  const SizedBox(height: 8),
-                  Expanded(
-                    child: matches.isEmpty
-                        ? const Center(child: Text('عنوانی پیدا نشد.'))
-                        : ListView.builder(
-                            itemCount: matches.length,
-                            itemBuilder: (context, index) => ListTile(
-                              dense: true,
-                              title: Text(matches[index], maxLines: 2, overflow: TextOverflow.ellipsis),
-                              onTap: () => Navigator.pop(dialogContext, matches[index]),
-                            ),
-                          ),
-                  ),
-                ]),
-              ),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('انصراف')),
-              ],
-            );
-          },
-        ),
-      ),
-    );
-    searchController.dispose();
-    if (selectedTitle != null && mounted) {
-      await _applyPreviousTitle(selectedTitle);
-    }
-  }
-
   Future<void> _applyPreviousTitle(String selectedTitle) async {
     if (!mounted || !widget.previousTitlePickerEnabled) return;
     final selectedTitleKey = _duplicateKey(selectedTitle);
@@ -3482,8 +3972,6 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     final target = matchingNotes.single;
     setState(() {
       _appendTarget = target;
-      _titleQuery = '';
-      _showTitleSuggestions = false;
       folderId = target.folderId;
       themeColor = target.themeColor;
       themeTextColor = target.themeTextColor;
@@ -3986,7 +4474,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     // Use plain IconButtons in the primary strip instead of nesting
     // QuillSimpleToolbar. Quill's internal layout can impose its own button
     // constraints and cause apparent icon drift inside otherwise fixed slots.
-    // The parent Row gives each of these five controls one equal-width slot.
+    // The parent Row gives each of these six controls one equal-width slot.
     // Undo, redo, and image insertion are implemented directly in this fixed primary strip.
     final primaryControls = <Widget>[
       IconButton(
@@ -4008,6 +4496,11 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
         tooltip: 'افزودن تصویر',
         onPressed: addImage,
         icon: const Icon(Icons.add_photo_alternate_rounded, color: Colors.black),
+      ),
+      IconButton(
+        tooltip: 'ذخیره یادداشت',
+        onPressed: isEditing ? () => save(closeAfterSave: true) : null,
+        icon: const Icon(Icons.save_outlined, color: Colors.black),
       ),
       IconButton(
         tooltip: _showAdditionalToolbar ? 'بستن ابزارهای بیشتر' : 'ابزارهای بیشتر',
@@ -4042,7 +4535,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
           children: [
             if (_showAdditionalToolbar)
               expandedToolsPanel(additionalControls),
-            // The five primary actions always occupy equal fifths of the
+            // The six primary actions always occupy equal-width slots across the
             // available screen width; this strip stays directly above the IME.
             SizedBox(
               height: 52,
@@ -4143,11 +4636,92 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> save() async {
+  void _removeSaveMessage() {
+    _saveMessageTimer?.cancel();
+    _saveMessageTimer = null;
+    final entry = _saveMessageOverlay;
+    _saveMessageOverlay = null;
+    if (entry != null) {
+      entry.remove();
+      entry.dispose();
+    }
+  }
+
+  void _showSavedMessage() {
+    _removeSaveMessage();
+    final overlay = Overlay.of(context);
+    final entry = OverlayEntry(
+      builder: (_) => Positioned.fill(
+        child: IgnorePointer(
+          child: Material(
+            color: Colors.transparent,
+            child: Center(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: const Color(0xE6202020),
+                  borderRadius: BorderRadius.circular(14),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x33000000),
+                      blurRadius: 12,
+                      offset: Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+                  child: Text(
+                    'یادداشت ذخیره شد',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    _saveMessageOverlay = entry;
+    overlay.insert(entry);
+    _saveMessageTimer = Timer(
+      const Duration(milliseconds: 500),
+      _removeSaveMessage,
+    );
+  }
+
+  Future<void> _saveOnFirstBack() async {
+    if (_backSaveInProgress) return;
+    _backSaveInProgress = true;
+    try {
+      await save();
+    } finally {
+      if (mounted) _backSaveInProgress = false;
+    }
+  }
+
+  Future<void> save({bool closeAfterSave = false}) async {
     _autoSaveTimer?.cancel();
     final note = _buildNote();
     if (note == null) {
-      Navigator.pop(context);
+      if (closeAfterSave) {
+        Navigator.pop(context);
+      } else if (mounted) {
+        setState(() {
+          isEditing = false;
+          controller.readOnly = true;
+        });
+        FocusScope.of(context).unfocus();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('یادداشت خالی است؛ چیزی برای ذخیره وجود ندارد.'),
+            duration: Duration(milliseconds: 500),
+          ),
+        );
+      }
       return;
     }
     final duplicateError = _duplicateDraftError(note);
@@ -4178,8 +4752,6 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       folderId = note.folderId;
       backgroundImagePath = note.backgroundImagePath;
       _showAdditionalToolbar = false;
-      _titleQuery = '';
-      _showTitleSuggestions = false;
     });
     title.value = TextEditingValue(
       text: note.title,
@@ -4195,17 +4767,29 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       ..addAll(note.audios);
     _autoSaveTimer?.cancel();
     FocusScope.of(context).unfocus();
+    if (!closeAfterSave) _showSavedMessage();
+    if (closeAfterSave && mounted) {
+      Navigator.of(context).pop(note);
+    }
   }
 
   @override
   void dispose() {
     _autoSaveTimer?.cancel();
+    _saveMessageTimer?.cancel();
+    final saveOverlay = _saveMessageOverlay;
+    _saveMessageOverlay = null;
+    if (saveOverlay != null) {
+      saveOverlay.remove();
+      saveOverlay.dispose();
+    }
     _persistDraft();
     WidgetsBinding.instance.removeObserver(this);
     title.removeListener(_scheduleAutoSave);
     controller.removeListener(_scheduleAutoSave);
     title.dispose();
     _editorFocusNode.dispose();
+    _titleFocusNode.dispose();
     _editorScrollController.dispose();
     recorder.dispose();
     audioPlayer.dispose();
@@ -4214,7 +4798,17 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) => Directionality(
+  Widget build(BuildContext context) => PopScope<Object?>(
+    canPop: false,
+    onPopInvokedWithResult: (didPop, result) {
+      if (didPop) return;
+      if (isEditing) {
+        _saveOnFirstBack();
+      } else {
+        Navigator.of(context).pop(_activeNote);
+      }
+    },
+    child: Directionality(
     textDirection: TextDirection.rtl,
     child: Scaffold(
       resizeToAvoidBottomInset: true,
@@ -4226,27 +4820,29 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
             onPressed: () {
               final draft = _buildNote();
               if (draft != null) {
+                final navigator = Navigator.of(menuAnchorContext);
                 widget.onShowNoteMenu(
                   draft,
-                  isEditing ? save : null,
+                  isEditing ? () => save(closeAfterSave: true) : null,
                   isEditing ? null : _enableEditing,
                   (draft) async {
                     final moved = await widget.onMoveNote(draft);
-                    if (moved != null && mounted) {
+                    if (moved != null && mounted && navigator.mounted) {
                       setState(() => folderId = moved.folderId);
+                      navigator.pop(moved);
                     }
                     return moved;
                   },
                   (draft) async {
                     final deleted = await widget.onDeleteNote(draft);
-                    if (!context.mounted) return deleted;
+                    if (!mounted || !navigator.mounted) return deleted;
                     if (deleted) {
                       _autoSaveTimer?.cancel();
                       setState(() {
                         isEditing = false;
                         controller.readOnly = true;
                       });
-                      Navigator.pop(context);
+                      navigator.pop();
                     }
                     return deleted;
                   },
@@ -4322,72 +4918,80 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Row(children: [
-                  if (widget.previousTitlePickerEnabled && isEditing)
-                    IconButton(
-                      tooltip: 'انتخاب از عنوان‌های قبلی',
-                      onPressed: widget.previousTitles.isEmpty ? null : _choosePreviousTitle,
-                      icon: const Icon(Icons.add_circle_outline),
-                      color: Color(themeTextColor),
-                    ),
-                  Expanded(
-                    child: TextField(
-                      controller: title,
-                      readOnly: !isEditing || _appendTarget != null,
-                      autofocus: false,
-                      style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(themeTextColor), fontFamily: themeFontFamily),
-                      decoration: const InputDecoration(hintText: 'عنوان', border: InputBorder.none),
-                      onChanged: (value) {
-                        if (!widget.previousTitlePickerEnabled) {
-                          if (_titleQuery.isNotEmpty || _showTitleSuggestions) {
-                            setState(() {
-                              _titleQuery = '';
-                              _showTitleSuggestions = false;
-                            });
-                          }
-                          return;
-                        }
-                        setState(() {
-                          _titleQuery = value.trim();
-                          _showTitleSuggestions =
-                              _titleQuery.isNotEmpty && _appendTarget == null;
-                        });
-                      },
-                    ),
-                  ),
-                ]),
-                if (widget.previousTitlePickerEnabled && isEditing && _showTitleSuggestions && _titleQuery.isNotEmpty && _appendTarget == null)
-                  Builder(builder: (context) {
-                    final query = _duplicateKey(_titleQuery);
+                RawAutocomplete<String>(
+                  textEditingController: title,
+                  focusNode: _titleFocusNode,
+                  displayStringForOption: (option) => option,
+                  optionsBuilder: (value) {
+                    if (!widget.previousTitlePickerEnabled ||
+                        !isEditing ||
+                        _appendTarget != null) {
+                      return const Iterable<String>.empty();
+                    }
+                    final query = _duplicateKey(value.text);
+                    if (query.isEmpty) return const Iterable<String>.empty();
                     final matches = widget.previousTitles
-                        .where((value) => value.trim().isNotEmpty)
-                        .where((value) => _activeNote == null || _duplicateKey(value) != _duplicateKey(_activeNote!.title))
-                        .where((value) => _duplicateKey(value).contains(query))
+                        .where((item) => item.trim().isNotEmpty)
+                        .where((item) => _activeNote == null ||
+                            _duplicateKey(item) != _duplicateKey(_activeNote!.title))
+                        .where((item) => _duplicateKey(item).contains(query))
                         .toSet()
                         .toList()
                       ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-                    if (matches.isEmpty) return const SizedBox.shrink();
-                    return Container(
-                      constraints: const BoxConstraints(maxHeight: 144),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surface,
-                        border: Border.all(color: Theme.of(context).dividerColor),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: ListView.separated(
-                        shrinkWrap: true,
-                        padding: EdgeInsets.zero,
-                        itemCount: matches.length > 5 ? 5 : matches.length,
-                        separatorBuilder: (_, _) => Divider(height: 1, color: Theme.of(context).dividerColor),
-                        itemBuilder: (context, index) => ListTile(
-                          dense: true,
-                          visualDensity: VisualDensity.compact,
-                          title: Text(matches[index], maxLines: 1, overflow: TextOverflow.ellipsis),
-                          onTap: () => _applyPreviousTitle(matches[index]),
+                    return matches.take(6);
+                  },
+                  onSelected: _applyPreviousTitle,
+                  fieldViewBuilder: (
+                    context,
+                    textEditingController,
+                    focusNode,
+                    onFieldSubmitted,
+                  ) => TextField(
+                    controller: textEditingController,
+                    focusNode: focusNode,
+                    readOnly: !isEditing || _appendTarget != null,
+                    autofocus: false,
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      color: Color(themeTextColor),
+                      fontFamily: themeFontFamily,
+                    ),
+                    decoration: const InputDecoration(
+                      hintText: 'عنوان',
+                      border: InputBorder.none,
+                    ),
+                    onSubmitted: (_) => onFieldSubmitted(),
+                  ),
+                  optionsViewBuilder: (context, onSelected, options) => Align(
+                    alignment: Alignment.topRight,
+                    child: Material(
+                      elevation: 5,
+                      borderRadius: BorderRadius.circular(10),
+                      color: Theme.of(context).colorScheme.surface,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: 180,
+                          maxWidth: MediaQuery.sizeOf(context).width - 48,
+                        ),
+                        child: ListView(
+                          padding: EdgeInsets.zero,
+                          shrinkWrap: true,
+                          children: options.map((option) => ListTile(
+                            dense: true,
+                            visualDensity: VisualDensity.compact,
+                            title: Text(
+                              option,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onTap: () => onSelected(option),
+                          )).toList(),
                         ),
                       ),
-                    );
-                  }),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -4486,6 +5090,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
             child: _buildEditorToolbar(),
           ),
       ]),
+    ),
     ),
   );
 }
