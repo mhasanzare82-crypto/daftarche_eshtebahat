@@ -100,6 +100,12 @@ private class QuoteRemoteViewsFactory(
         if (position !in rows.indices) return null
         val row = rows[position]
         return RemoteViews(context.packageName, R.layout.widget_quote_text_row).apply {
+            selectedNoteId?.takeIf { it.isNotBlank() }?.let { noteId ->
+                setOnClickFillInIntent(
+                    R.id.widget_quote_row_root,
+                    Intent().putExtra(NotebookWidgetProvider.EXTRA_NOTE_ID, noteId)
+                )
+            }
             if (row.type == "image") {
                 setViewVisibility(R.id.widget_quote_row_text, android.view.View.GONE)
                 setViewVisibility(R.id.widget_quote_row_image, android.view.View.VISIBLE)
