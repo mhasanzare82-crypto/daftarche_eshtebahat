@@ -2788,7 +2788,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         padding: const EdgeInsets.only(right: 10, bottom: 10),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.end,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (_showFolderList)
               ConstrainedBox(
