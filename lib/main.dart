@@ -1068,6 +1068,15 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                   ),
                   ListTile(
                     dense: true,
+                    leading: const Icon(Icons.widgets_outlined),
+                    title: const Text('تنظیمات ویجت'),
+                    onTap: () {
+                      selectedAction = 'widget_settings';
+                      Navigator.pop(dialogContext);
+                    },
+                  ),
+                  ListTile(
+                    dense: true,
                     leading: const Icon(Icons.delete_outline),
                     title: Text('سطل زباله (${trashEntries.length})'),
                     onTap: () {
@@ -1103,6 +1112,8 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       await _openImportExportMenu();
     } else if (selectedAction == 'trash') {
       await _openTrash();
+    } else if (selectedAction == 'widget_settings') {
+      await _openWidgetSettings();
     }
   }
 
@@ -2616,7 +2627,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     }
   }
 
-  Widget _buildFolderNavigationBar() {
+  Widget _buildFolderListPanel() {
     final visibleFolders = List<NoteFolder>.of(folders)
       ..sort((a, b) {
         final pinOrder = (pinnedFolderIds.contains(b.id) ? 1 : 0)
@@ -2624,143 +2635,118 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         return pinOrder != 0 ? pinOrder : a.name.compareTo(b.name);
       });
     final scheme = Theme.of(context).colorScheme;
+    return Material(
+      elevation: 12,
+      color: scheme.surface,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 220),
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          children: [
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.notes_outlined),
+              title: const Text('همه یادداشت‌ها'),
+              selected: showAllNotes && !showPinnedOnly,
+              onTap: () => setState(() {
+                selectedFolderId = null;
+                showUnfiledOnly = false;
+                showAllNotes = true;
+                showPinnedOnly = false;
+                _showFolderList = false;
+              }),
+            ),
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.inbox_outlined),
+              title: const Text('بدون موضوع'),
+              selected: showUnfiledOnly && !showPinnedOnly,
+              onTap: () => setState(() {
+                selectedFolderId = null;
+                showUnfiledOnly = true;
+                showAllNotes = false;
+                showPinnedOnly = false;
+                _showFolderList = false;
+              }),
+            ),
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.push_pin_outlined),
+              title: const Text('سنجاق‌شده‌ها'),
+              selected: showPinnedOnly,
+              onTap: () => setState(() {
+                selectedFolderId = null;
+                showUnfiledOnly = false;
+                showAllNotes = false;
+                showPinnedOnly = true;
+                _showFolderList = false;
+              }),
+            ),
+            const Divider(height: 1),
+            for (final folder in visibleFolders)
+              ListTile(
+                dense: true,
+                leading: Icon(
+                  pinnedFolderIds.contains(folder.id)
+                      ? Icons.push_pin_rounded
+                      : Icons.folder_outlined,
+                ),
+                title: Text(folder.name),
+                selected: selectedFolderId == folder.id && !showPinnedOnly,
+                onTap: () => setState(() {
+                  selectedFolderId = folder.id;
+                  showUnfiledOnly = false;
+                  showAllNotes = false;
+                  showPinnedOnly = false;
+                  _showFolderList = false;
+                }),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFolderNavigationBar() {
+    final scheme = Theme.of(context).colorScheme;
     return SafeArea(
       top: false,
       child: Material(
         elevation: 8,
         color: scheme.surface,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              child: Row(
-                children: [
-                  IconButton(
-                    tooltip: 'مدیریت موضوعات',
-                    onPressed: loading ? null : _openStructureManager,
-                    icon: const Icon(Icons.account_tree_outlined),
-                  ),
-                  IconButton(
-                    tooltip: 'مدیریت پوشه‌ها',
-                    onPressed: loading ? null : manageFolders,
-                    icon: const Icon(Icons.folder_special_outlined),
-                  ),
-                  IconButton(
-                    tooltip: 'جستجو',
-                    onPressed: () {
-                      setState(() {
-                        isSearchExpanded = !isSearchExpanded;
-                        if (!isSearchExpanded) search.clear();
-                      });
-                    },
-                    icon: Icon(isSearchExpanded ? Icons.close : Icons.search),
-                  ),
-                  Expanded(
-                    child: FilledButton.tonal(
-                      onPressed: () => setState(() => _showFolderList = !_showFolderList),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Text('همه'),
-                          const SizedBox(width: 6),
-                          Icon(_showFolderList ? Icons.expand_less : Icons.expand_more, size: 18),
-                        ],
-                      ),
+        child: SizedBox(
+          height: 56,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Row(
+              children: [
+                IconButton(
+                  tooltip: 'مدیریت موضوعات',
+                  onPressed: loading ? null : _openStructureManager,
+                  icon: const Icon(Icons.account_tree_outlined),
+                ),
+                IconButton(
+                  tooltip: 'مدیریت پوشه‌ها',
+                  onPressed: loading ? null : manageFolders,
+                  icon: const Icon(Icons.folder_special_outlined),
+                ),
+                Expanded(
+                  child: FilledButton.tonal(
+                    onPressed: () => setState(() => _showFolderList = !_showFolderList),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Text('همه'),
+                        const SizedBox(width: 6),
+                        Icon(_showFolderList ? Icons.expand_less : Icons.expand_more, size: 18),
+                      ],
                     ),
                   ),
-                ],
-              ),
-            ),
-            if (isSearchExpanded)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                child: TextField(
-                  controller: search,
-                  autofocus: true,
-                  textInputAction: TextInputAction.search,
-                  decoration: const InputDecoration(
-                    hintText: 'جستجو در همه یادداشت‌ها',
-                    isDense: true,
-                    prefixIcon: Icon(Icons.search),
-                    border: OutlineInputBorder(),
-                  ),
                 ),
-              ),
-            AnimatedSize(
-              duration: const Duration(milliseconds: 180),
-              curve: Curves.easeInOut,
-              child: _showFolderList
-                  ? ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 220),
-                      child: ListView(
-                        shrinkWrap: true,
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                        children: [
-                          ListTile(
-                            dense: true,
-                            leading: const Icon(Icons.notes_outlined),
-                            title: const Text('همه یادداشت‌ها'),
-                            selected: showAllNotes && !showPinnedOnly,
-                            onTap: () => setState(() {
-                              selectedFolderId = null;
-                              showUnfiledOnly = false;
-                              showAllNotes = true;
-                              showPinnedOnly = false;
-                              _showFolderList = false;
-                            }),
-                          ),
-                          ListTile(
-                            dense: true,
-                            leading: const Icon(Icons.inbox_outlined),
-                            title: const Text('بدون موضوع'),
-                            selected: showUnfiledOnly && !showPinnedOnly,
-                            onTap: () => setState(() {
-                              selectedFolderId = null;
-                              showUnfiledOnly = true;
-                              showAllNotes = false;
-                              showPinnedOnly = false;
-                              _showFolderList = false;
-                            }),
-                          ),
-                          ListTile(
-                            dense: true,
-                            leading: const Icon(Icons.push_pin_outlined),
-                            title: const Text('سنجاق‌شده‌ها'),
-                            selected: showPinnedOnly,
-                            onTap: () => setState(() {
-                              selectedFolderId = null;
-                              showUnfiledOnly = false;
-                              showAllNotes = false;
-                              showPinnedOnly = true;
-                              _showFolderList = false;
-                            }),
-                          ),
-                          const Divider(height: 1),
-                          for (final folder in visibleFolders)
-                            ListTile(
-                              dense: true,
-                              leading: Icon(
-                                pinnedFolderIds.contains(folder.id)
-                                    ? Icons.push_pin_rounded
-                                    : Icons.folder_outlined,
-                              ),
-                              title: Text(folder.name),
-                              selected: selectedFolderId == folder.id && !showPinnedOnly,
-                              onTap: () => setState(() {
-                                selectedFolderId = folder.id;
-                                showUnfiledOnly = false;
-                                showAllNotes = false;
-                                showPinnedOnly = false;
-                                _showFolderList = false;
-                              }),
-                            ),
-                        ],
-                      ),
-                    )
-                  : const SizedBox.shrink(),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -2796,7 +2782,14 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                 IconButton(tooltip: 'حذف گروهی', onPressed: _deleteSelectedNotes, icon: const Icon(Icons.delete_outline, color: Colors.red)),
               ]
             : [
-                IconButton(tooltip: 'تنظیمات ویجت', onPressed: _openWidgetSettings, icon: const Icon(Icons.widgets_outlined)),
+                IconButton(
+                  tooltip: isSearchExpanded ? 'بستن جستجو' : 'جستجو',
+                  onPressed: () => setState(() {
+                    isSearchExpanded = !isSearchExpanded;
+                    if (!isSearchExpanded) search.clear();
+                  }),
+                  icon: Icon(isSearchExpanded ? Icons.close : Icons.search),
+                ),
                 IconButton(tooltip: 'تنظیمات', onPressed: _openSettingsMenu, icon: const Icon(Icons.settings_outlined)),
               ],
       ),
@@ -2848,7 +2841,26 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         ],
         ),
       ),
-      body:SafeArea(bottom: false, child:Column(children:[
+      body: SafeArea(
+        bottom: false,
+        child: Stack(
+          children: [
+            Column(children: [
+        if (isSearchExpanded)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            child: TextField(
+              controller: search,
+              autofocus: true,
+              textInputAction: TextInputAction.search,
+              decoration: const InputDecoration(
+                hintText: 'جستجو در همه یادداشت‌ها',
+                isDense: true,
+                prefixIcon: Icon(Icons.search),
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ),
         if(!loading && showSmartQuoteCard && !_smartQuoteCardHidden && featuredNote != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
@@ -3156,7 +3168,17 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
               ),
             );
           })),
-      ])),
+            ]),
+            if (_showFolderList)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: _buildFolderListPanel(),
+              ),
+          ],
+        ),
+      ),
       bottomNavigationBar: _buildFolderNavigationBar(),
     ));
   }
