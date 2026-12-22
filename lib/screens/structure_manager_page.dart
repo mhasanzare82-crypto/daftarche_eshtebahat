@@ -175,7 +175,7 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
         child: AlertDialog(
           title: const Text('حذف گروهی موضوعات'),
           content: Text(
-            'آیا از حذف ${selected.length} موضوع انتخاب‌شده مطمئن هستید؟ این عملیات قابل بازگشت نیست.',
+            '${selected.length} موضوع انتخاب‌شده به همراه تصاویرشان به سطل زباله منتقل شوند؟',
           ),
           actions: [
             TextButton(
@@ -184,7 +184,7 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
             ),
             FilledButton(
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('حذف'),
+              child: const Text('انتقال به سطل زباله'),
             ),
           ],
         ),
