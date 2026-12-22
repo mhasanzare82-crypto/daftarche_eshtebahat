@@ -33,6 +33,13 @@
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
 
         <activity
+            android:name=".WidgetNoteEditorActivity"
+            android:exported="false"
+            android:label="ویرایش نوشته ویجت"
+            android:theme="@style/QuickNoteTheme"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
+
+        <activity
             android:name=".QuickNoteActivity"
             android:exported="false"
             android:label="یادداشت سریع"
