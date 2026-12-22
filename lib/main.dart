@@ -3354,6 +3354,8 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   late String draftId;
   Note? _activeNote;
   Timer? _autoSaveTimer;
+  Timer? _saveMessageTimer;
+  OverlayEntry? _saveMessageOverlay;
   final AudioRecorder recorder = AudioRecorder();
   final AudioPlayer audioPlayer = AudioPlayer();
   final List<String> audioPaths = [];
@@ -4552,6 +4554,63 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     }
   }
 
+  void _removeSaveMessage() {
+    _saveMessageTimer?.cancel();
+    _saveMessageTimer = null;
+    final entry = _saveMessageOverlay;
+    _saveMessageOverlay = null;
+    if (entry != null) {
+      entry.remove();
+      entry.dispose();
+    }
+  }
+
+  void _showSavedMessage() {
+    _removeSaveMessage();
+    final overlay = Overlay.of(context);
+    final entry = OverlayEntry(
+      builder: (_) => Positioned.fill(
+        child: IgnorePointer(
+          child: Material(
+            color: Colors.transparent,
+            child: Center(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: const Color(0xE6202020),
+                  borderRadius: BorderRadius.circular(14),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x33000000),
+                      blurRadius: 12,
+                      offset: Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+                  child: Text(
+                    'یادداشت ذخیره شد',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    _saveMessageOverlay = entry;
+    overlay.insert(entry);
+    _saveMessageTimer = Timer(
+      const Duration(milliseconds: 500),
+      _removeSaveMessage,
+    );
+  }
+
   Future<void> save({bool closeAfterSave = false}) async {
     _autoSaveTimer?.cancel();
     final note = _buildNote();
@@ -4616,12 +4675,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       ..addAll(note.audios);
     _autoSaveTimer?.cancel();
     FocusScope.of(context).unfocus();
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('یادداشت ذخیره شد'),
-        duration: Duration(milliseconds: 500),
-      ),
-    );
+    if (!closeAfterSave) _showSavedMessage();
     if (closeAfterSave && mounted) {
       Navigator.of(context).pop(note);
     }
@@ -4630,6 +4684,13 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     _autoSaveTimer?.cancel();
+    _saveMessageTimer?.cancel();
+    final saveOverlay = _saveMessageOverlay;
+    _saveMessageOverlay = null;
+    if (saveOverlay != null) {
+      saveOverlay.remove();
+      saveOverlay.dispose();
+    }
     _persistDraft();
     WidgetsBinding.instance.removeObserver(this);
     title.removeListener(_scheduleAutoSave);
