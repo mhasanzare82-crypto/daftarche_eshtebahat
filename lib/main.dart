@@ -3787,65 +3787,6 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     if(value!=null){controller.formatSelection(quill.Attribute.fromKeyValue('size',value.toString()));}
   }
 
-  Future<void> _choosePreviousTitle() async {
-    final searchController = TextEditingController();
-    final titles = widget.previousTitles
-        .where((value) => value.trim().isNotEmpty)
-        .toSet()
-        .toList()
-      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-    final selectedTitle = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: StatefulBuilder(
-          builder: (dialogContext, refreshDialog) {
-            final query = searchController.text.trim().toLowerCase();
-            final matches = titles.where((value) => value.toLowerCase().contains(query)).toList();
-            return AlertDialog(
-              title: const Text('انتخاب عنوان قبلی'),
-              content: SizedBox(
-                width: double.maxFinite,
-                height: MediaQuery.sizeOf(dialogContext).height * .55,
-                child: Column(children: [
-                  TextField(
-                    controller: searchController,
-                    autofocus: true,
-                    decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.search),
-                      hintText: 'جستجوی عنوان‌ها',
-                    ),
-                    onChanged: (_) => refreshDialog(() {}),
-                  ),
-                  const SizedBox(height: 8),
-                  Expanded(
-                    child: matches.isEmpty
-                        ? const Center(child: Text('عنوانی پیدا نشد.'))
-                        : ListView.builder(
-                            itemCount: matches.length,
-                            itemBuilder: (context, index) => ListTile(
-                              dense: true,
-                              title: Text(matches[index], maxLines: 2, overflow: TextOverflow.ellipsis),
-                              onTap: () => Navigator.pop(dialogContext, matches[index]),
-                            ),
-                          ),
-                  ),
-                ]),
-              ),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('انصراف')),
-              ],
-            );
-          },
-        ),
-      ),
-    );
-    searchController.dispose();
-    if (selectedTitle != null && mounted) {
-      await _applyPreviousTitle(selectedTitle);
-    }
-  }
-
   Future<void> _applyPreviousTitle(String selectedTitle) async {
     if (!mounted || !widget.previousTitlePickerEnabled) return;
     final selectedTitleKey = _duplicateKey(selectedTitle);
