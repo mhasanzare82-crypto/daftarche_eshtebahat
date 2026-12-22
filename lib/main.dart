@@ -2804,7 +2804,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         ],
         ),
       ),
-      body:SafeArea(child:Column(children:[
+      body:SafeArea(bottom: false, child:Column(children:[
         if(!loading && showSmartQuoteCard && !_smartQuoteCardHidden && featuredNote != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
