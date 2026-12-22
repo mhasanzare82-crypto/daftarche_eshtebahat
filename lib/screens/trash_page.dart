@@ -75,7 +75,7 @@ class _TrashPageState extends State<TrashPage> {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title: Text('سطل زباله (${entries.length})'),
+          title: Text('سطل زباله (${_entries.length})'),
           actions: [
             TextButton.icon(
               onPressed: _entries.isEmpty ? null : () => _confirmEmpty(context),
