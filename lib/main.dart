@@ -3158,11 +3158,11 @@ class _FolderManagerDialogState extends State<FolderManagerDialog> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => Directionality(textDirection: TextDirection.rtl, child: AlertDialog(
-        title: const Text('حذف پوشه'),
-        content: Text('پوشه «${folder.name}» حذف شود؟ یادداشت‌های آن به بخش بدون پوشه منتقل می‌شوند.'),
+        title: const Text('انتقال پوشه به سطل زباله'),
+        content: Text('پوشه «${folder.name}» به همراه تمام یادداشت‌ها و تصاویرش به سطل زباله منتقل می‌شود و قابل بازیابی خواهد بود.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('انصراف')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('حذف')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('انتقال به سطل زباله')),
         ],
       )),
     );
