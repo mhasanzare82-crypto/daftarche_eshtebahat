@@ -90,6 +90,15 @@ class NotebookWidgetProvider : AppWidgetProvider() {
             }
             views.setRemoteAdapter(R.id.widget_quote_list, adapterIntent)
             views.setEmptyView(R.id.widget_quote_list, R.id.widget_quote_empty)
+            views.setPendingIntentTemplate(
+                R.id.widget_quote_list,
+                PendingIntent.getActivity(
+                    context,
+                    71005,
+                    Intent(context, WidgetNoteEditorActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                )
+            )
             views.setOnClickPendingIntent(
                 R.id.widget_topic_button,
                 PendingIntent.getActivity(
