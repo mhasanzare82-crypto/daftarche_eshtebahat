@@ -1747,13 +1747,15 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
 
   Future<void> _restoreTrashEntry(TrashEntry entry) async {
     if (entry.isFolder) {
-      if (folders.any((folder) => folder.id == entry.folder!.id)) {
-        throw StateError('پوشه‌ای با همین شناسه از قبل وجود دارد.');
-      }
+      final folderAlreadyRestored = folders.any(
+        (folder) => folder.id == entry.folder!.id,
+      );
       final existingIds = notes.map((note) => note.id).toSet();
-      final restoredNotes = entry.folderNotes.where((note) => !existingIds.contains(note.id)).toList();
+      final restoredNotes = entry.folderNotes
+          .where((note) => !existingIds.contains(note.id))
+          .toList();
       setState(() {
-        folders.add(entry.folder!);
+        if (!folderAlreadyRestored) folders.add(entry.folder!);
         notes.addAll(restoredNotes);
         if (entry.folderWasPinned) pinnedFolderIds.add(entry.folder!.id);
         pinnedNoteIds.addAll(entry.pinnedNoteIds);
@@ -1764,13 +1766,16 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       await persistPinnedFolders();
       await persistPinnedNotes();
     } else {
-      if (notes.any((note) => note.id == entry.note!.id)) {
-        throw StateError('این یادداشت از قبل در دفترچه وجود دارد.');
+      final note = entry.note!;
+      if (note.folderId != null &&
+          !folders.any((folder) => folder.id == note.folderId)) {
+        throw StateError('ابتدا پوشه مربوط به این یادداشت را بازیابی کن.');
       }
+      final noteAlreadyRestored = notes.any((item) => item.id == note.id);
       setState(() {
-        notes.add(entry.note!);
-        if (entry.pinnedNoteIds.contains(entry.note!.id)) {
-          pinnedNoteIds.add(entry.note!.id);
+        if (!noteAlreadyRestored) notes.add(note);
+        if (entry.pinnedNoteIds.contains(note.id)) {
+          pinnedNoteIds.add(note.id);
         }
         _assignRandomFeaturedQuote(notes);
       });
