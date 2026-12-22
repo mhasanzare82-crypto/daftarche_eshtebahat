@@ -2530,7 +2530,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
           value: 'delete',
           height: 38,
           padding: EdgeInsets.symmetric(horizontal: 10),
-          child: _CompactNoteMenuItem(icon: Icons.delete_outline, label: 'حذف یادداشت', isDestructive: true),
+          child: _CompactNoteMenuItem(icon: Icons.delete_outline, label: 'انتقال به سطل زباله', isDestructive: true),
         ),
       ],
     );
