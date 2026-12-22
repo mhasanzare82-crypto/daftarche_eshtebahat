@@ -814,6 +814,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       builder: (_) => StructureManagerPage(
         folders: folders,
         notes: notes,
+        pinnedNoteIds: Set<String>.of(pinnedNoteIds),
         onCreateFolder: createFolder,
         onCreateTopic: (folderId) => edit(folderId: folderId),
         onEditTopic: (note) => edit(note: note),
