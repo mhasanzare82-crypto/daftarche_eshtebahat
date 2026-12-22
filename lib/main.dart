@@ -4556,7 +4556,21 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     _autoSaveTimer?.cancel();
     final note = _buildNote();
     if (note == null) {
-      Navigator.pop(context);
+      if (closeAfterSave) {
+        Navigator.pop(context);
+      } else if (mounted) {
+        setState(() {
+          isEditing = false;
+          controller.readOnly = true;
+        });
+        FocusScope.of(context).unfocus();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('یادداشت خالی است؛ چیزی برای ذخیره وجود ندارد.'),
+            duration: Duration(milliseconds: 500),
+          ),
+        );
+      }
       return;
     }
     final duplicateError = _duplicateDraftError(note);
