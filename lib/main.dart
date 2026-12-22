@@ -2247,7 +2247,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     try {
       final confirmed = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
         title: const Text('بازیابی نسخه پشتیبان؟'),
-        content: const Text('یادداشت‌ها، پوشه‌ها و تم‌های فعلی با اطلاعات فایل پشتیبان جایگزین می‌شوند.'),
+        content: const Text('یادداشت‌ها، پوشه‌ها، تم‌ها و سطل زباله فعلی با اطلاعات فایل پشتیبان جایگزین می‌شوند.'),
         actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('انصراف')), FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('ادامه'))],
       ));
       if (confirmed != true) return;
