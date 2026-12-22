@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/models/note.dart';
-import '../lib/models/trash_entry.dart';
+import 'package:daftarche_eshtebahat/models/note.dart';
+import 'package:daftarche_eshtebahat/models/trash_entry.dart';
 
 void main() {
   group('TrashEntry serialization', () {
