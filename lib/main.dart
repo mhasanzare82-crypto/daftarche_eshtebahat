@@ -4010,6 +4010,11 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
         icon: const Icon(Icons.add_photo_alternate_rounded, color: Colors.black),
       ),
       IconButton(
+        tooltip: 'ذخیره یادداشت',
+        onPressed: isEditing ? save : null,
+        icon: const Icon(Icons.save_outlined, color: Colors.black),
+      ),
+      IconButton(
         tooltip: _showAdditionalToolbar ? 'بستن ابزارهای بیشتر' : 'ابزارهای بیشتر',
         onPressed: () => setState(
           () => _showAdditionalToolbar = !_showAdditionalToolbar,
@@ -4323,13 +4328,6 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Row(children: [
-                  if (widget.previousTitlePickerEnabled && isEditing)
-                    IconButton(
-                      tooltip: 'انتخاب از عنوان‌های قبلی',
-                      onPressed: widget.previousTitles.isEmpty ? null : _choosePreviousTitle,
-                      icon: const Icon(Icons.add_circle_outline),
-                      color: Color(themeTextColor),
-                    ),
                   Expanded(
                     child: TextField(
                       controller: title,
