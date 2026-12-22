@@ -29,8 +29,16 @@ class _TrashPageState extends State<TrashPage> {
   }
 
   Future<void> _restore(TrashEntry entry) async {
-    await widget.onRestore(entry);
-    if (mounted) setState(() => _entries.removeWhere((item) => item.id == entry.id));
+    try {
+      await widget.onRestore(entry);
+      if (mounted) setState(() => _entries.removeWhere((item) => item.id == entry.id));
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('بازیابی انجام نشد: $error')),
+        );
+      }
+    }
   }
 
   Future<void> _deleteForever(TrashEntry entry) async {
@@ -52,13 +60,29 @@ class _TrashPageState extends State<TrashPage> {
       ),
     );
     if (confirmed != true) return;
-    await widget.onDeleteForever(entry);
-    if (mounted) setState(() => _entries.removeWhere((item) => item.id == entry.id));
+    try {
+      await widget.onDeleteForever(entry);
+      if (mounted) setState(() => _entries.removeWhere((item) => item.id == entry.id));
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('حذف دائمی انجام نشد: $error')),
+        );
+      }
+    }
   }
 
   Future<void> _emptyTrash() async {
-    await widget.onEmptyTrash();
-    if (mounted) setState(_entries.clear);
+    try {
+      await widget.onEmptyTrash();
+      if (mounted) setState(_entries.clear);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تخلیه سطل زباله انجام نشد: $error')),
+        );
+      }
+    }
   }
 
   Future<void> _confirmEmpty(BuildContext context) async {
