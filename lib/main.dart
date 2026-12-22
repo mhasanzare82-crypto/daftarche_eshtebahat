@@ -1794,12 +1794,12 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         if (other.id != entry.id)
           if (other.isFolder) ...other.folderNotes else other.note!,
     ];
+    trashEntries.removeWhere((item) => item.id == entry.id);
+    await persistTrash();
     await _deleteNoteImageFiles(
       deletedNotes,
       protectedPaths: protectedNotes.expand(_noteImagePaths).toSet(),
     );
-    trashEntries.removeWhere((item) => item.id == entry.id);
-    await persistTrash();
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('مورد برای همیشه حذف شد.')),
@@ -1812,12 +1812,13 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       for (final entry in trashEntries)
         if (entry.isFolder) ...entry.folderNotes else entry.note!,
     ];
-    await _deleteNoteImageFiles(
-      allTrashedNotes,
-      protectedPaths: notes.expand(_noteImagePaths).toSet(),
-    );
+    final protectedPaths = notes.expand(_noteImagePaths).toSet();
     trashEntries.clear();
     await persistTrash();
+    await _deleteNoteImageFiles(
+      allTrashedNotes,
+      protectedPaths: protectedPaths,
+    );
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('سطل زباله تخلیه شد.')),
