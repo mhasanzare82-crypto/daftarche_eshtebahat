@@ -991,11 +991,10 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                     dense: true,
                     contentPadding: const EdgeInsets.symmetric(horizontal: 4),
                     title: const Text('تم تصادفی / تم انتخابی'),
-                    subtitle: Text(globalThemeApplied ? 'تم انتخابی' : 'تم تصادفی'),
+                    subtitle: Text((nextThemeMode ?? globalThemeApplied) ? 'تم انتخابی' : 'تم تصادفی'),
                     value: nextThemeMode ?? globalThemeApplied,
                     onChanged: (value) {
-                      nextThemeMode = value;
-                      Navigator.pop(dialogContext);
+                      updateDialog(() => nextThemeMode = value);
                     },
                   ),
                   SwitchListTile.adaptive(
@@ -1005,8 +1004,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                     subtitle: Text((nextCardMode ?? fullCardPreview) ? 'نمایش کامل کارت' : 'نمایش خلاصه کارت'),
                     value: nextCardMode ?? fullCardPreview,
                     onChanged: (value) {
-                      nextCardMode = value;
-                      Navigator.pop(dialogContext);
+                      updateDialog(() => nextCardMode = value);
                     },
                   ),
                   const Divider(height: 8),
@@ -1040,6 +1038,12 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                 ],
               ),
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('بستن'),
+              ),
+            ],
           ),
         ),
       ),
