@@ -2638,87 +2638,13 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     return Material(
       elevation: 12,
       color: scheme.surface,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 220),
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-          children: [
-            ListTile(
-              dense: true,
-              leading: const Icon(Icons.notes_outlined),
-              title: const Text('همه یادداشت‌ها'),
-              selected: showAllNotes && !showPinnedOnly,
-              onTap: () => setState(() {
-                selectedFolderId = null;
-                showUnfiledOnly = false;
-                showAllNotes = true;
-                showPinnedOnly = false;
-                _showFolderList = false;
-              }),
-            ),
-            ListTile(
-              dense: true,
-              leading: const Icon(Icons.inbox_outlined),
-              title: const Text('بدون موضوع'),
-              selected: showUnfiledOnly && !showPinnedOnly,
-              onTap: () => setState(() {
-                selectedFolderId = null;
-                showUnfiledOnly = true;
-                showAllNotes = false;
-                showPinnedOnly = false;
-                _showFolderList = false;
-              }),
-            ),
-            ListTile(
-              dense: true,
-              leading: const Icon(Icons.push_pin_outlined),
-              title: const Text('سنجاق‌شده‌ها'),
-              selected: showPinnedOnly,
-              onTap: () => setState(() {
-                selectedFolderId = null;
-                showUnfiledOnly = false;
-                showAllNotes = false;
-                showPinnedOnly = true;
-                _showFolderList = false;
-              }),
-            ),
-            const Divider(height: 1),
-            for (final folder in visibleFolders)
-              ListTile(
-                dense: true,
-                leading: Icon(
-                  pinnedFolderIds.contains(folder.id)
-                      ? Icons.push_pin_rounded
-                      : Icons.folder_outlined,
-                ),
-                title: Text(folder.name),
-                selected: selectedFolderId == folder.id && !showPinnedOnly,
-                onTap: () => setState(() {
-                  selectedFolderId = folder.id;
-                  showUnfiledOnly = false;
-                  showAllNotes = false;
-                  showPinnedOnly = false;
-                  _showFolderList = false;
-                }),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildFolderNavigationBar() {
-    final scheme = Theme.of(context).colorScheme;
-    return SafeArea(
-      top: false,
-      child: Material(
-        elevation: 8,
-        color: scheme.surface,
-        child: SizedBox(
-          height: 56,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
             child: Row(
               children: [
                 IconButton(
@@ -2731,23 +2657,85 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                   onPressed: loading ? null : manageFolders,
                   icon: const Icon(Icons.folder_special_outlined),
                 ),
-                Expanded(
-                  child: FilledButton.tonal(
-                    onPressed: () => setState(() => _showFolderList = !_showFolderList),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Text('همه'),
-                        const SizedBox(width: 6),
-                        Icon(_showFolderList ? Icons.expand_less : Icons.expand_more, size: 18),
-                      ],
-                    ),
-                  ),
+                const Spacer(),
+                const Text('انتخاب پوشه', style: TextStyle(fontWeight: FontWeight.w600)),
+                IconButton(
+                  tooltip: 'بستن فهرست پوشه‌ها',
+                  onPressed: () => setState(() => _showFolderList = false),
+                  icon: const Icon(Icons.close),
                 ),
               ],
             ),
           ),
-        ),
+          const Divider(height: 1),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 220),
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              children: [
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.notes_outlined),
+                  title: const Text('همه یادداشت‌ها'),
+                  selected: showAllNotes && !showPinnedOnly,
+                  onTap: () => setState(() {
+                    selectedFolderId = null;
+                    showUnfiledOnly = false;
+                    showAllNotes = true;
+                    showPinnedOnly = false;
+                    _showFolderList = false;
+                  }),
+                ),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.inbox_outlined),
+                  title: const Text('بدون موضوع'),
+                  selected: showUnfiledOnly && !showPinnedOnly,
+                  onTap: () => setState(() {
+                    selectedFolderId = null;
+                    showUnfiledOnly = true;
+                    showAllNotes = false;
+                    showPinnedOnly = false;
+                    _showFolderList = false;
+                  }),
+                ),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.push_pin_outlined),
+                  title: const Text('سنجاق‌شده‌ها'),
+                  selected: showPinnedOnly,
+                  onTap: () => setState(() {
+                    selectedFolderId = null;
+                    showUnfiledOnly = false;
+                    showAllNotes = false;
+                    showPinnedOnly = true;
+                    _showFolderList = false;
+                  }),
+                ),
+                const Divider(height: 1),
+                for (final folder in visibleFolders)
+                  ListTile(
+                    dense: true,
+                    leading: Icon(
+                      pinnedFolderIds.contains(folder.id)
+                          ? Icons.push_pin_rounded
+                          : Icons.folder_outlined,
+                    ),
+                    title: Text(folder.name),
+                    selected: selectedFolderId == folder.id && !showPinnedOnly,
+                    onTap: () => setState(() {
+                      selectedFolderId = folder.id;
+                      showUnfiledOnly = false;
+                      showAllNotes = false;
+                      showPinnedOnly = false;
+                      _showFolderList = false;
+                    }),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -2798,47 +2786,82 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       floatingActionButtonLocation: FloatingActionButtonLocation.startFloat,
       floatingActionButton: Padding(
         padding: const EdgeInsets.only(right: 10, bottom: 10),
-        child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Listener(
-            onPointerDown: _startSmartQuoteHold,
-            onPointerMove: _moveSmartQuoteHold,
-            onPointerUp: (_) => _endSmartQuoteHold(),
-            onPointerCancel: (_) => _endSmartQuoteHold(cancelled: true),
-            child: Transform.scale(
-              scale: 1.12,
-              child: ClipOval(
-                child: FloatingActionButton(
-                  heroTag: 'randomFeaturedNote',
-                  backgroundColor: Theme.of(context).colorScheme.primary,
-                  foregroundColor: Theme.of(context).colorScheme.onPrimary,
-                  shape: const CircleBorder(),
-                  onPressed: notes.isEmpty && !_smartQuoteLongPressTriggered
-                      ? null
-                      : _handleRandomButtonTap,
-                  tooltip: 'لمس: تصادفی · نگه‌داشتن ۲ ثانیه: مخفی/نمایش کارت',
-                  child: const Icon(Icons.shuffle_rounded, size: 34),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            if (_showFolderList)
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.sizeOf(context).width - 20,
+                ),
+                child: SizedBox(
+                  width: 320,
+                  child: _buildFolderListPanel(),
                 ),
               ),
+            if (_showFolderList) const SizedBox(height: 10),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Listener(
+                  onPointerDown: _startSmartQuoteHold,
+                  onPointerMove: _moveSmartQuoteHold,
+                  onPointerUp: (_) => _endSmartQuoteHold(),
+                  onPointerCancel: (_) => _endSmartQuoteHold(cancelled: true),
+                  child: Transform.scale(
+                    scale: 1.12,
+                    child: ClipOval(
+                      child: FloatingActionButton(
+                        heroTag: 'randomFeaturedNote',
+                        backgroundColor: Theme.of(context).colorScheme.primary,
+                        foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                        shape: const CircleBorder(),
+                        onPressed: notes.isEmpty && !_smartQuoteLongPressTriggered
+                            ? null
+                            : _handleRandomButtonTap,
+                        tooltip: 'لمس: تصادفی · نگه‌داشتن ۲ ثانیه: مخفی/نمایش کارت',
+                        child: const Icon(Icons.shuffle_rounded, size: 34),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Transform.scale(
+                  scale: 1.12,
+                  child: ClipOval(
+                    child: FloatingActionButton(
+                      heroTag: 'newNote',
+                      backgroundColor: Theme.of(context).colorScheme.primary,
+                      foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                      shape: const CircleBorder(),
+                      onPressed: () => edit(),
+                      tooltip: 'یادداشت جدید',
+                      child: const Icon(Icons.add_rounded, size: 38),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Transform.scale(
+                  scale: 1.12,
+                  child: ClipOval(
+                    child: FloatingActionButton(
+                      heroTag: 'folderList',
+                      backgroundColor: Theme.of(context).colorScheme.primary,
+                      foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                      shape: const CircleBorder(),
+                      onPressed: () => setState(() => _showFolderList = !_showFolderList),
+                      tooltip: _showFolderList ? 'بستن فهرست پوشه‌ها' : 'نمایش پوشه‌ها',
+                      child: Icon(
+                        _showFolderList ? Icons.folder_open_rounded : Icons.folder_rounded,
+                        size: 30,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
-          const SizedBox(width: 12),
-          Transform.scale(
-            scale: 1.12,
-            child: ClipOval(
-              child: FloatingActionButton(
-              heroTag: 'newNote',
-              backgroundColor: Theme.of(context).colorScheme.primary,
-              foregroundColor: Theme.of(context).colorScheme.onPrimary,
-              shape: const CircleBorder(),
-              onPressed: () => edit(),
-              tooltip: 'یادداشت جدید',
-              child: const Icon(Icons.add_rounded, size: 38),
-              ),
-            ),
-          ),
-        ],
+          ],
         ),
       ),
       body: SafeArea(
@@ -3169,17 +3192,9 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
             );
           })),
             ]),
-            if (_showFolderList)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: _buildFolderListPanel(),
-              ),
           ],
         ),
       ),
-      bottomNavigationBar: _buildFolderNavigationBar(),
     ));
   }
 }
