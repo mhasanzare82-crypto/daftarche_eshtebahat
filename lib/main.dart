@@ -2145,24 +2145,70 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     }
   }
 
+  Note _remapBackupNote(Note note, Map<String, String> restoredPaths) {
+    var body = note.body;
+    if (note.body.startsWith(_quillNoteMarker)) {
+      final delta = (jsonDecode(note.body.substring(_quillNoteMarker.length)) as List)
+          .map((rawOp) {
+        final op = Map<String, dynamic>.from(rawOp as Map);
+        if (op['insert'] is Map) {
+          final insert = Map<String, dynamic>.from(op['insert'] as Map);
+          final image = insert['image'];
+          if (image is String && restoredPaths.containsKey(image)) {
+            op['insert'] = {...insert, 'image': restoredPaths[image]};
+          }
+        }
+        return op;
+      }).toList();
+      body = '$_quillNoteMarker${jsonEncode(delta)}';
+    } else if (note.body.startsWith(_legacyRichNoteMarker)) {
+      final blocks = _decodeNoteBlocks(note.body).map((block) {
+        final path = block['path'];
+        if (block['type'] == 'image' && path is String && restoredPaths.containsKey(path)) {
+          return {...block, 'path': restoredPaths[path]};
+        }
+        return block;
+      }).toList();
+      body = '$_legacyRichNoteMarker${jsonEncode(blocks)}';
+    }
+    return Note(
+      note.id,
+      note.title,
+      body,
+      note.updated,
+      note.images.map((path) => restoredPaths[path] ?? path).toList(),
+      note.themeColor,
+      note.themeTextColor,
+      note.themeFontFamily,
+      note.folderId,
+      note.audios,
+      note.backgroundImagePath == null
+          ? null
+          : (restoredPaths[note.backgroundImagePath] ?? note.backgroundImagePath),
+    );
+  }
+
   Future<void> createBackup() async {
     try {
       final imageData = <String, String>{};
-      for (final note in notes) {
-        final paths = <String>{...note.images, if (note.backgroundImagePath != null) note.backgroundImagePath!, ..._decodeNoteBlocks(note.body)
-            .where((b) => b['type'] == 'image').map((b) => b['path'] as String),
-          if (note.body.startsWith(_quillNoteMarker)) ...((jsonDecode(note.body.substring(_quillNoteMarker.length)) as List)
-            .whereType<Map>().map((op) => op['insert']).whereType<Map>()
-            .map((insert) => insert['image']).whereType<String>().where((path) => !path.startsWith('http')))};
-        for (final path in paths) {
+      final backupNotes = <Note>[
+        ...notes,
+        for (final entry in trashEntries)
+          if (entry.isFolder) ...entry.folderNotes else entry.note!,
+      ];
+      for (final note in backupNotes) {
+        for (final path in _noteImagePaths(note)) {
           final file = File(path);
-          if (await file.exists()) imageData[path] = base64Encode(await file.readAsBytes());
+          if (await file.exists()) {
+            imageData[path] = base64Encode(await file.readAsBytes());
+          }
         }
       }
       final backup = jsonEncode({
         'format': 'persian_notebook_backup', 'version': 1,
         'createdAt': DateTime.now().toIso8601String(),
         'notes': notes.map((n) => n.toJson()).toList(),
+        'trashEntries': trashEntries.map((entry) => entry.toJson()).toList(),
         'folders': folders.map((f) => f.toJson()).toList(),
         'pinnedNoteIds': pinnedNoteIds.toList(),
         'pinnedFolderIds': pinnedFolderIds.toList(),
@@ -2205,38 +2251,35 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         await File(newPath).writeAsBytes(base64Decode(entry.value as String));
         restoredPaths[oldPath] = newPath;
       }
-      final restoredNotes = (data['notes'] as List).map((raw) {
-        final n = Note.fromJson(Map<String, dynamic>.from(raw));
-        var body = n.body;
-        if (n.body.startsWith('__quill_note_v1__')) {
-          final delta = (jsonDecode(n.body.substring('__quill_note_v1__'.length)) as List).map((rawOp) {
-            final op = Map<String, dynamic>.from(rawOp as Map);
-            if (op['insert'] is Map) {
-              final insert = Map<String, dynamic>.from(op['insert'] as Map);
-              final image = insert['image'];
-              if (image is String && restoredPaths.containsKey(image)) {
-                op['insert'] = {...insert, 'image': restoredPaths[image]};
-              }
-            }
-            return op;
-          }).toList();
-          body = '__quill_note_v1__${jsonEncode(delta)}';
-        } else if (n.body.startsWith('__rich_note_v1__')) {
-          final blocks = _decodeNoteBlocks(n.body).map((block) {
-            if (block['type'] == 'image' && restoredPaths.containsKey(block['path'])) {
-              return {...block, 'path': restoredPaths[block['path']]};
-            }
-            return block;
-          }).toList();
-          body = '__rich_note_v1__${jsonEncode(blocks)}';
-        }
-        return Note(n.id, n.title, body, n.updated,
-          n.images.map((path) => restoredPaths[path] ?? path).toList(),
-          n.themeColor, n.themeTextColor, n.themeFontFamily, n.folderId, n.audios,
-          n.backgroundImagePath == null ? null : (restoredPaths[n.backgroundImagePath] ?? n.backgroundImagePath));
-      }).toList();
+      final restoredNotes = (data['notes'] as List)
+          .map((raw) => _remapBackupNote(
+                Note.fromJson(Map<String, dynamic>.from(raw)),
+                restoredPaths,
+              ))
+          .toList();
+      final restoredTrashEntries = (data['trashEntries'] as List? ?? const [])
+          .map((raw) => TrashEntry.fromJson(Map<String, dynamic>.from(raw)))
+          .map((entry) => entry.isFolder
+              ? TrashEntry(
+                  id: entry.id,
+                  deletedAt: entry.deletedAt,
+                  folder: entry.folder,
+                  folderNotes: entry.folderNotes
+                      .map((note) => _remapBackupNote(note, restoredPaths))
+                      .toList(),
+                  folderWasPinned: entry.folderWasPinned,
+                  pinnedNoteIds: entry.pinnedNoteIds,
+                )
+              : TrashEntry(
+                  id: entry.id,
+                  deletedAt: entry.deletedAt,
+                  note: _remapBackupNote(entry.note!, restoredPaths),
+                  pinnedNoteIds: entry.pinnedNoteIds,
+                ))
+          .toList();
       setState(() {
         notes..clear()..addAll(restoredNotes);
+        trashEntries..clear()..addAll(restoredTrashEntries);
         folders..clear()..addAll((data['folders'] as List? ?? []).map((e) => NoteFolder.fromJson(Map<String, dynamic>.from(e))));
         themes..clear()..addAll((data['themes'] as List? ?? []).map((e) => NoteTheme.fromJson(Map<String, dynamic>.from(e))));
         if (themes.isEmpty) themes.addAll(defaultThemes);
@@ -2249,6 +2292,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         textColorPalette..clear()..addAll(List<int>.from(data['textColorPalette'] ?? const []));
       });
       await persist(); await persistFolders(); await persistThemes();
+      await persistTrash();
       await persistPinnedNotes(); await persistPinnedFolders();
       await repository.saveTextColorPalette(textColorPalette);
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('نسخه پشتیبان با موفقیت بازیابی شد')));
