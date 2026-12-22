@@ -814,7 +814,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
           await persistPinnedNotes();
         },
         onSelect: (folder) {
-          setState(() { selectedFolderId = folder.id; showUnfiledOnly = false; showAllNotes = false; showPinnedOnly = false; });
+          setState(() { selectedFolderId = folder.id; showUnfiledOnly = false; showAllNotes = false; showPinnedOnly = false; _showFolderList = false; });
         },
         initialPinnedFolderIds: Set<String>.of(pinnedFolderIds),
         onTogglePin: togglePinnedFolder,
@@ -867,6 +867,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
             showUnfiledOnly = false;
             showAllNotes = false;
             showPinnedOnly = false;
+            _showFolderList = false;
           });
         },
         onOpenAll: () {
@@ -876,6 +877,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
             showUnfiledOnly = false;
             showAllNotes = true;
             showPinnedOnly = false;
+            _showFolderList = false;
           });
         },
         onOpenNoTopic: () {
@@ -885,6 +887,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
             showUnfiledOnly = true;
             showAllNotes = false;
             showPinnedOnly = false;
+            _showFolderList = false;
           });
         },
       ),
