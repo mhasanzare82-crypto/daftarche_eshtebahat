@@ -730,24 +730,51 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       builder: (dialogContext) => FolderManagerDialog(
         initialFolders: List<NoteFolder>.of(folders),
         onSave: (updatedFolders, deletedIds) async {
+          final deletedEntries = <TrashEntry>[];
+          for (final folderId in deletedIds) {
+            final folder = folders.where((item) => item.id == folderId).firstOrNull;
+            if (folder == null) continue;
+            final folderNotes = notes.where((note) => note.folderId == folderId).toList();
+            deletedEntries.add(TrashEntry(
+              id: 'folder-${folder.id}-${DateTime.now().microsecondsSinceEpoch}',
+              deletedAt: DateTime.now(),
+              folder: folder,
+              folderNotes: folderNotes,
+              folderWasPinned: pinnedFolderIds.contains(folder.id),
+              pinnedNoteIds: folderNotes
+                  .where((note) => pinnedNoteIds.contains(note.id))
+                  .map((note) => note.id)
+                  .toList(),
+            ));
+          }
+          if (deletedEntries.isNotEmpty) {
+            trashEntries.addAll(deletedEntries);
+            await persistTrash();
+          }
           setState(() {
             folders..clear()..addAll(updatedFolders);
             for (final folderId in deletedIds) {
+              final deletedNoteIds = notes
+                  .where((note) => note.folderId == folderId)
+                  .map((note) => note.id)
+                  .toSet();
+              notes.removeWhere((note) => note.folderId == folderId);
+              pinnedNoteIds.removeAll(deletedNoteIds);
               pinnedFolderIds.remove(folderId);
-              if (selectedFolderId == folderId) selectedFolderId = null;
-              for (var i = 0; i < notes.length; i++) {
-                final note = notes[i];
-                if (note.folderId == folderId) {
-                  notes[i] = Note(note.id, note.title, note.body, note.updated,
-                    List.of(note.images), note.themeColor, note.themeTextColor,
-                    note.themeFontFamily, null, List.of(note.audios), note.backgroundImagePath);
-                }
+              if (selectedFolderId == folderId) {
+                selectedFolderId = null;
+                showUnfiledOnly = true;
+                showAllNotes = false;
               }
+            }
+            if (featuredNote != null && !notes.any((note) => note.id == featuredNote!.id)) {
+              _assignRandomFeaturedQuote(notes);
             }
           });
           await persistFolders();
           await persist();
           await persistPinnedFolders();
+          await persistPinnedNotes();
         },
         onSelect: (folder) {
           setState(() { selectedFolderId = folder.id; showUnfiledOnly = false; showAllNotes = false; showPinnedOnly = false; });
@@ -845,14 +872,25 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
 
   Future<void> _deleteTopicsFromStructure(List<Note> selected) async {
     if (selected.isEmpty) return;
+    for (final note in selected) {
+      trashEntries.add(TrashEntry(
+        id: 'note-${note.id}-${DateTime.now().microsecondsSinceEpoch}',
+        deletedAt: DateTime.now(),
+        note: note,
+        pinnedNoteIds: pinnedNoteIds.contains(note.id) ? [note.id] : const [],
+      ));
+    }
+    await persistTrash();
     final ids = selected.map((note) => note.id).toSet();
     setState(() {
       notes.removeWhere((note) => ids.contains(note.id));
+      pinnedNoteIds.removeAll(ids);
       if (featuredNote != null && ids.contains(featuredNote!.id)) {
         _assignRandomFeaturedQuote(notes);
       }
     });
     await persist();
+    await persistPinnedNotes();
   }
 
   Future<void> _renameFolderFromStructure(NoteFolder folder) async {
@@ -888,46 +926,25 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   }
 
   Future<void> _deleteFolderFromStructure(NoteFolder folder) async {
-    final dependentNotes = notes.where((note) => note.folderId == folder.id).toList();
+    final dependentNotes = notes.where((note) => note.folderId == folder.id).length;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
-          title: const Text('حذف پوشه'),
+          title: const Text('انتقال پوشه به سطل زباله'),
           content: Text(
-            dependentNotes.isEmpty
-                ? 'پوشه «${folder.name}» حذف شود؟'
-                : 'پوشه «${folder.name}» دارای ${dependentNotes.length} موضوع است. پوشه حذف و موضوع‌ها به بخش بدون پوشه منتقل شوند؟ خود موضوع‌ها و محتوایشان حذف نمی‌شوند.',
+            'پوشه «${folder.name}» به همراه ${dependentNotes} یادداشت و تصاویرشان به سطل زباله منتقل می‌شود و قابل بازیابی خواهد بود.',
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('انصراف')),
-            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('حذف پوشه')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('ادامه')),
           ],
         ),
       ),
     );
-    if (confirmed != true) return;
-    setState(() {
-      folders.removeWhere((item) => item.id == folder.id);
-      pinnedFolderIds.remove(folder.id);
-      if (selectedFolderId == folder.id) {
-        selectedFolderId = null;
-        showUnfiledOnly = true;
-      }
-      for (var i = 0; i < notes.length; i++) {
-        final note = notes[i];
-        if (note.folderId != folder.id) continue;
-        notes[i] = Note(
-          note.id, note.title, note.body, note.updated, List.of(note.images),
-          note.themeColor, note.themeTextColor, note.themeFontFamily, null,
-          List.of(note.audios), note.backgroundImagePath,
-        );
-      }
-    });
-    await persistFolders();
-    await persist();
-    await persistPinnedFolders();
+    if (confirmed != true || !mounted) return;
+    await _moveFolderToTrash(folder);
   }
 
   Future<void> _openWidgetSettings() async {
