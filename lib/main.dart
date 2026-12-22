@@ -1660,10 +1660,13 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     return paths;
   }
 
-  Future<void> _deleteNoteImageFiles(Iterable<Note> source) async {
+  Future<void> _deleteNoteImageFiles(
+    Iterable<Note> source, {
+    Set<String> protectedPaths = const <String>{},
+  }) async {
     final documents = await getApplicationDocumentsDirectory();
     final ownedPrefix = '${documents.path}${Platform.pathSeparator}';
-    final paths = source.expand(_noteImagePaths).toSet();
+    final paths = source.expand(_noteImagePaths).toSet()..removeAll(protectedPaths);
     for (final path in paths) {
       if (!path.startsWith(ownedPrefix)) continue;
       final file = File(path);
@@ -1734,7 +1737,16 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
 
   Future<void> _deleteTrashEntryForever(TrashEntry entry) async {
     final deletedNotes = entry.isFolder ? entry.folderNotes : <Note>[entry.note!];
-    await _deleteNoteImageFiles(deletedNotes);
+    final protectedNotes = <Note>[
+      ...notes,
+      for (final other in trashEntries)
+        if (other.id != entry.id)
+          if (other.isFolder) ...other.folderNotes else other.note!,
+    ];
+    await _deleteNoteImageFiles(
+      deletedNotes,
+      protectedPaths: protectedNotes.expand(_noteImagePaths).toSet(),
+    );
     trashEntries.removeWhere((item) => item.id == entry.id);
     await persistTrash();
     if (mounted) {
@@ -1749,7 +1761,10 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       for (final entry in trashEntries)
         if (entry.isFolder) ...entry.folderNotes else entry.note!,
     ];
-    await _deleteNoteImageFiles(allTrashedNotes);
+    await _deleteNoteImageFiles(
+      allTrashedNotes,
+      protectedPaths: notes.expand(_noteImagePaths).toSet(),
+    );
     trashEntries.clear();
     await persistTrash();
     if (mounted) {
