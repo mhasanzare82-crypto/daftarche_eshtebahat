@@ -4597,7 +4597,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                   },
                   (draft) async {
                     final deleted = await widget.onDeleteNote(draft);
-                    if (!context.mounted) return deleted;
+                    if (!mounted) return deleted;
                     if (deleted) {
                       _autoSaveTimer?.cancel();
                       setState(() {
