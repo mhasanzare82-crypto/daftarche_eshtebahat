@@ -4396,7 +4396,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     // Use plain IconButtons in the primary strip instead of nesting
     // QuillSimpleToolbar. Quill's internal layout can impose its own button
     // constraints and cause apparent icon drift inside otherwise fixed slots.
-    // The parent Row gives each of these five controls one equal-width slot.
+    // The parent Row gives each of these six controls one equal-width slot.
     // Undo, redo, and image insertion are implemented directly in this fixed primary strip.
     final primaryControls = <Widget>[
       IconButton(
@@ -4457,7 +4457,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
           children: [
             if (_showAdditionalToolbar)
               expandedToolsPanel(additionalControls),
-            // The five primary actions always occupy equal fifths of the
+            // The six primary actions always occupy equal-width slots across the
             // available screen width; this strip stays directly above the IME.
             SizedBox(
               height: 52,
