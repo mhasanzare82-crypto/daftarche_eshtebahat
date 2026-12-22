@@ -37,6 +37,7 @@ class NotebookWidgetProvider : AppWidgetProvider() {
         private const val SELECTION_CONTENT = "smart_quote_widget_content"
         private const val PINNED_TOPIC_ID = "smart_quote_widget_pinned_topic_id"
         private const val ACTION_RANDOMIZE = "com.mhasanzare82.daftarcheeshtebahat.SMART_QUOTE_RANDOMIZE"
+        const val EXTRA_NOTE_ID = "widget_edit_note_id"
         private const val QUILL_MARKER = "__quill_note_v1__"
         private const val LEGACY_MARKER = "__rich_note_v1__"
 
