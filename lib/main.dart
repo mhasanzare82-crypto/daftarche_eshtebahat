@@ -4200,6 +4200,12 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       ..addAll(note.audios);
     _autoSaveTimer?.cancel();
     FocusScope.of(context).unfocus();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('یادداشت ذخیره شد'),
+        duration: Duration(milliseconds: 500),
+      ),
+    );
   }
 
   @override
@@ -4219,7 +4225,17 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) => Directionality(
+  Widget build(BuildContext context) => PopScope<Object?>(
+    canPop: false,
+    onPopInvokedWithResult: (didPop, result) {
+      if (didPop) return;
+      if (isEditing) {
+        save();
+      } else {
+        Navigator.of(context).pop(_activeNote);
+      }
+    },
+    child: Directionality(
     textDirection: TextDirection.rtl,
     child: Scaffold(
       resizeToAvoidBottomInset: true,
@@ -4484,6 +4500,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
             child: _buildEditorToolbar(),
           ),
       ]),
+    ),
     ),
   );
 }
