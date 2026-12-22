@@ -223,7 +223,7 @@ class _ThemeManagerPageState extends State<ThemeManagerPage> {
               contentPadding: EdgeInsets.zero,
               secondary: const Icon(Icons.title_rounded),
               title: const Text('انتخاب و جستجوی عنوان‌های قبلی'),
-              subtitle: const Text('فعال‌سازی دکمه + و پیشنهاد عنوان‌های قبلی هنگام تایپ'),
+              subtitle: const Text('فعال‌سازی پیشنهاد و جستجوی خودکار عنوان‌های قبلی هنگام تایپ'),
               value: previousTitlePickerEnabled,
               onChanged: (value) => setState(() => previousTitlePickerEnabled = value),
             ),
