@@ -403,6 +403,9 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   bool showSmartQuoteCard = true;
   bool previousTitlePickerEnabled = true;
   bool _smartQuoteCardHidden = false;
+  Timer? _smartQuoteHoldTimer;
+  Offset? _smartQuoteHoldOrigin;
+  bool _smartQuoteLongPressTriggered = false;
   bool isSearchExpanded=false;
   bool _showFolderList = false;
   final noteBackgroundColors=<String, int>{};
@@ -479,6 +482,40 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         SnackBar(content: Text('ذخیره تنظیم نمایش کارت ناموفق بود: $error')),
       );
     }
+  }
+
+  void _startSmartQuoteHold(PointerDownEvent event) {
+    _smartQuoteHoldTimer?.cancel();
+    _smartQuoteHoldOrigin = event.position;
+    _smartQuoteLongPressTriggered = false;
+    _smartQuoteHoldTimer = Timer(const Duration(seconds: 2), () {
+      if (!mounted) return;
+      _smartQuoteLongPressTriggered = true;
+      setState(() => _smartQuoteCardHidden = !_smartQuoteCardHidden);
+    });
+  }
+
+  void _moveSmartQuoteHold(PointerMoveEvent event) {
+    final origin = _smartQuoteHoldOrigin;
+    if (origin != null && (event.position - origin).distance > 12) {
+      _smartQuoteHoldTimer?.cancel();
+      _smartQuoteHoldTimer = null;
+    }
+  }
+
+  void _endSmartQuoteHold({bool cancelled = false}) {
+    _smartQuoteHoldTimer?.cancel();
+    _smartQuoteHoldTimer = null;
+    _smartQuoteHoldOrigin = null;
+    if (cancelled) _smartQuoteLongPressTriggered = false;
+  }
+
+  void _handleRandomButtonTap() {
+    if (_smartQuoteLongPressTriggered) {
+      _smartQuoteLongPressTriggered = false;
+      return;
+    }
+    _refreshFeaturedNote();
   }
 
   void _refreshFeaturedNote() {
@@ -2687,7 +2724,14 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
 
   String date(DateTime d) => '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')}';
   @override
-  void dispose(){_cancelNoteHold();WidgetsBinding.instance.removeObserver(this);search.dispose();noteAudioPlayer.dispose();super.dispose();}
+  void dispose(){
+    _cancelNoteHold();
+    _smartQuoteHoldTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    search.dispose();
+    noteAudioPlayer.dispose();
+    super.dispose();
+  }
   @override
   Widget build(BuildContext context){
     final items=filtered;
@@ -2720,23 +2764,26 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          GestureDetector(
-            onLongPress: () => setState(
-              () => _smartQuoteCardHidden = !_smartQuoteCardHidden,
-            ),
+          Listener(
+            onPointerDown: _startSmartQuoteHold,
+            onPointerMove: _moveSmartQuoteHold,
+            onPointerUp: (_) => _endSmartQuoteHold(),
+            onPointerCancel: (_) => _endSmartQuoteHold(cancelled: true),
             child: Transform.scale(
-            scale: 1.12,
-            child: ClipOval(
-              child: FloatingActionButton(
-              heroTag: 'randomFeaturedNote',
-              backgroundColor: Theme.of(context).colorScheme.primary,
-              foregroundColor: Theme.of(context).colorScheme.onPrimary,
-              shape: const CircleBorder(),
-              onPressed: notes.isEmpty ? null : _refreshFeaturedNote,
-              tooltip: 'نمایش عنوان تصادفی بعدی',
-              child: const Icon(Icons.shuffle_rounded, size: 34),
+              scale: 1.12,
+              child: ClipOval(
+                child: FloatingActionButton(
+                  heroTag: 'randomFeaturedNote',
+                  backgroundColor: Theme.of(context).colorScheme.primary,
+                  foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                  shape: const CircleBorder(),
+                  onPressed: notes.isEmpty && !_smartQuoteLongPressTriggered
+                      ? null
+                      : _handleRandomButtonTap,
+                  tooltip: 'لمس: تصادفی · نگه‌داشتن ۲ ثانیه: مخفی/نمایش کارت',
+                  child: const Icon(Icons.shuffle_rounded, size: 34),
+                ),
               ),
-            ),
             ),
           ),
           const SizedBox(width: 12),
