@@ -3275,6 +3275,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   late final TextEditingController title;
   late final quill.QuillController controller;
   late final FocusNode _editorFocusNode;
+  late final FocusNode _titleFocusNode;
   late final ScrollController _editorScrollController;
   late String draftId;
   Note? _activeNote;
@@ -3287,8 +3288,6 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   List<int> _searchPositions = [];
   int _searchPositionIndex = 0;
   Note? _appendTarget;
-  String _titleQuery = '';
-  bool _showTitleSuggestions = false;
   bool _showAdditionalToolbar = false;
   bool isEditing = false;
   DateTime? _lastPageTapAt;
@@ -3377,6 +3376,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     // Keep editor focus and scrolling stable across autosave-driven rebuilds.
     // QuillEditor.basic creates its own FocusNode when none is supplied.
     _editorFocusNode = FocusNode();
+    _titleFocusNode = FocusNode();
     _editorScrollController = ScrollController();
     _loadGlobalEditorSettings();
     if (_activeNote == null) {
@@ -3814,8 +3814,6 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     final target = matchingNotes.single;
     setState(() {
       _appendTarget = target;
-      _titleQuery = '';
-      _showTitleSuggestions = false;
       folderId = target.folderId;
       themeColor = target.themeColor;
       themeTextColor = target.themeTextColor;
@@ -4515,8 +4513,6 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       folderId = note.folderId;
       backgroundImagePath = note.backgroundImagePath;
       _showAdditionalToolbar = false;
-      _titleQuery = '';
-      _showTitleSuggestions = false;
     });
     title.value = TextEditingValue(
       text: note.title,
@@ -4552,6 +4548,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     controller.removeListener(_scheduleAutoSave);
     title.dispose();
     _editorFocusNode.dispose();
+    _titleFocusNode.dispose();
     _editorScrollController.dispose();
     recorder.dispose();
     audioPlayer.dispose();
@@ -4679,65 +4676,80 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Row(children: [
-                  Expanded(
-                    child: TextField(
-                      controller: title,
-                      readOnly: !isEditing || _appendTarget != null,
-                      autofocus: false,
-                      style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(themeTextColor), fontFamily: themeFontFamily),
-                      decoration: const InputDecoration(hintText: 'عنوان', border: InputBorder.none),
-                      onChanged: (value) {
-                        if (!widget.previousTitlePickerEnabled) {
-                          if (_titleQuery.isNotEmpty || _showTitleSuggestions) {
-                            setState(() {
-                              _titleQuery = '';
-                              _showTitleSuggestions = false;
-                            });
-                          }
-                          return;
-                        }
-                        setState(() {
-                          _titleQuery = value.trim();
-                          _showTitleSuggestions =
-                              _titleQuery.isNotEmpty && _appendTarget == null;
-                        });
-                      },
-                    ),
-                  ),
-                ]),
-                if (widget.previousTitlePickerEnabled && isEditing && _showTitleSuggestions && _titleQuery.isNotEmpty && _appendTarget == null)
-                  Builder(builder: (context) {
-                    final query = _duplicateKey(_titleQuery);
+                RawAutocomplete<String>(
+                  textEditingController: title,
+                  focusNode: _titleFocusNode,
+                  displayStringForOption: (option) => option,
+                  optionsBuilder: (value) {
+                    if (!widget.previousTitlePickerEnabled ||
+                        !isEditing ||
+                        _appendTarget != null) {
+                      return const Iterable<String>.empty();
+                    }
+                    final query = _duplicateKey(value.text);
+                    if (query.isEmpty) return const Iterable<String>.empty();
                     final matches = widget.previousTitles
-                        .where((value) => value.trim().isNotEmpty)
-                        .where((value) => _activeNote == null || _duplicateKey(value) != _duplicateKey(_activeNote!.title))
-                        .where((value) => _duplicateKey(value).contains(query))
+                        .where((item) => item.trim().isNotEmpty)
+                        .where((item) => _activeNote == null ||
+                            _duplicateKey(item) != _duplicateKey(_activeNote!.title))
+                        .where((item) => _duplicateKey(item).contains(query))
                         .toSet()
                         .toList()
                       ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-                    if (matches.isEmpty) return const SizedBox.shrink();
-                    return Container(
-                      constraints: const BoxConstraints(maxHeight: 144),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surface,
-                        border: Border.all(color: Theme.of(context).dividerColor),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: ListView.separated(
-                        shrinkWrap: true,
-                        padding: EdgeInsets.zero,
-                        itemCount: matches.length > 5 ? 5 : matches.length,
-                        separatorBuilder: (_, _) => Divider(height: 1, color: Theme.of(context).dividerColor),
-                        itemBuilder: (context, index) => ListTile(
-                          dense: true,
-                          visualDensity: VisualDensity.compact,
-                          title: Text(matches[index], maxLines: 1, overflow: TextOverflow.ellipsis),
-                          onTap: () => _applyPreviousTitle(matches[index]),
+                    return matches.take(6);
+                  },
+                  onSelected: _applyPreviousTitle,
+                  fieldViewBuilder: (
+                    context,
+                    textEditingController,
+                    focusNode,
+                    onFieldSubmitted,
+                  ) => TextField(
+                    controller: textEditingController,
+                    focusNode: focusNode,
+                    readOnly: !isEditing || _appendTarget != null,
+                    autofocus: false,
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      color: Color(themeTextColor),
+                      fontFamily: themeFontFamily,
+                    ),
+                    decoration: const InputDecoration(
+                      hintText: 'عنوان',
+                      border: InputBorder.none,
+                    ),
+                    onSubmitted: (_) => onFieldSubmitted(),
+                  ),
+                  optionsViewBuilder: (context, onSelected, options) => Align(
+                    alignment: Alignment.topRight,
+                    child: Material(
+                      elevation: 5,
+                      borderRadius: BorderRadius.circular(10),
+                      color: Theme.of(context).colorScheme.surface,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: 180,
+                          maxWidth: MediaQuery.sizeOf(context).width - 48,
+                        ),
+                        child: ListView(
+                          padding: EdgeInsets.zero,
+                          shrinkWrap: true,
+                          children: options.map((option) => ListTile(
+                            dense: true,
+                            visualDensity: VisualDensity.compact,
+                            title: Text(
+                              option,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onTap: () => onSelected(option),
+                          )).toList(),
                         ),
                       ),
-                    );
-                  }),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
