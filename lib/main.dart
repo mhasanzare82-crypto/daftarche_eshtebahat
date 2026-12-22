@@ -3369,6 +3369,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   Note? _appendTarget;
   bool _showAdditionalToolbar = false;
   bool isEditing = false;
+  bool _backSaveInProgress = false;
   DateTime? _lastPageTapAt;
   Offset? _lastPageTapPosition;
   Offset? _pagePointerDownPosition;
@@ -4614,6 +4615,16 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _saveOnFirstBack() async {
+    if (_backSaveInProgress) return;
+    _backSaveInProgress = true;
+    try {
+      await save();
+    } finally {
+      if (mounted) _backSaveInProgress = false;
+    }
+  }
+
   Future<void> save({bool closeAfterSave = false}) async {
     _autoSaveTimer?.cancel();
     final note = _buildNote();
@@ -4714,7 +4725,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     onPopInvokedWithResult: (didPop, result) {
       if (didPop) return;
       if (isEditing) {
-        save();
+        _saveOnFirstBack();
       } else {
         Navigator.of(context).pop(_activeNote);
       }
