@@ -29,6 +29,7 @@ private class QuoteRemoteViewsFactory(
     private fun loadContent() {
         val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
         val rawContent = prefs.getString("smart_quote_widget_content", null)
+        selectedNoteId = prefs.getString("smart_quote_widget_note_id", null)
         rows = if (!rawContent.isNullOrBlank()) {
             parseContent(rawContent)
         } else {
