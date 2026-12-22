@@ -469,11 +469,11 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
             },
             itemBuilder: (context) => [
               if (_selectionGroup == group && _selectedIds.isNotEmpty) ...[
-                _menuItem('delete_selected', 'حذف موضوعات انتخاب‌شده'),
+                _menuItem('delete_selected', 'انتقال موضوعات انتخاب‌شده به سطل زباله'),
                 _menuItem('move_selected', 'انتقال موضوعات انتخاب‌شده'),
               ],
               _menuItem('edit', 'ویرایش موضوع'),
-              _menuItem('delete', 'حذف موضوع'),
+              _menuItem('delete', 'انتقال موضوع به سطل زباله'),
             ],
           ),
         ),
