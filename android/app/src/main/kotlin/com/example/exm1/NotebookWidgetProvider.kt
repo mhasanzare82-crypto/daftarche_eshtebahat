@@ -122,6 +122,26 @@ class NotebookWidgetProvider : AppWidgetProvider() {
             manager.notifyAppWidgetViewDataChanged(widgetId, R.id.widget_quote_list)
         }
 
+        fun refreshEditedNote(context: Context, noteId: String) {
+            val prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+            val selectedId = prefs.getString(SELECTION_ID, null)
+            val pinnedId = prefs.getString(PINNED_TOPIC_ID, null)
+            if (selectedId == noteId || pinnedId == noteId) {
+                val notes = parseArray(prefs.getString(NOTES_KEY, "[]"))
+                val note = (0 until notes.length()).mapNotNull { notes.optJSONObject(it) }
+                    .firstOrNull { it.optString("id") == noteId }
+                if (note != null) {
+                    val content = extractFullContent(note.optString("body"))
+                    prefs.edit()
+                        .putString(SELECTION_TITLE, note.optString("title").ifBlank { "بدون موضوع" })
+                        .putString(SELECTION_TEXT, plainText(content))
+                        .putString(SELECTION_CONTENT, content.toString())
+                        .apply()
+                }
+            }
+            refreshAll(context)
+        }
+
         fun chooseRandomQuote(context: Context) {
             val prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
             val allNotes = parseArray(prefs.getString(NOTES_KEY, "[]"))
