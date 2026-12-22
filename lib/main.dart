@@ -81,6 +81,65 @@ String _notePlainText(String body) {
       .trim();
 }
 
+String _duplicateKey(String value) => value
+    .trim()
+    .toLowerCase()
+    .replaceAll('ي', 'ی')
+    .replaceAll('ك', 'ک')
+    .replaceAll('\u0640', '')
+    .replaceAll('\u200c', '')
+    .replaceAll(RegExp(r'[\u064B-\u065F\u0670]'), '')
+    .replaceAll(RegExp(r'\s+'), ' ');
+
+List<String> _noteTextSegments(String body) {
+  const separator = '__DUPLICATE_NOTE_SECTION__';
+  final stream = StringBuffer();
+  if (body.startsWith(_quillNoteMarker)) {
+    try {
+      final operations = jsonDecode(body.substring(_quillNoteMarker.length)) as List;
+      for (final raw in operations) {
+        final operation = Map<String, dynamic>.from(raw as Map);
+        final insert = operation['insert'];
+        if (insert is String) {
+          stream.write(insert);
+        } else if (insert is Map && insert['horizontalRule'] == true) {
+          stream.write('\n$separator\n');
+        } else if (insert is Map) {
+          stream.write('\n');
+        }
+      }
+    } catch (_) {
+      stream.write(_notePlainText(body));
+    }
+  } else if (body.startsWith(_legacyRichNoteMarker)) {
+    for (final block in _decodeNoteBlocks(body)) {
+      final type = block['type'];
+      if (type == 'text') {
+        stream.write(block['text'] as String? ?? '');
+      } else if (type == 'horizontalRule' || type == 'divider' || type == 'separator') {
+        stream.write('\n$separator\n');
+      } else if (type == 'image') {
+        stream.write('\n');
+      }
+    }
+  } else {
+    stream.write(body);
+  }
+
+  return stream.toString()
+      .split(RegExp(r'^[ \t]*-{5,}[ \t]*\r?$|__DUPLICATE_NOTE_SECTION__', multiLine: true))
+      .map((segment) => segment.trim())
+      .where((segment) => segment.isNotEmpty)
+      .toList();
+}
+
+bool _noteContainsExactText(String body, String normalizedText) {
+  if (normalizedText.isEmpty) return false;
+  if (_duplicateKey(_notePlainText(body)) == normalizedText) return true;
+  return _noteTextSegments(body)
+      .any((segment) => _duplicateKey(segment) == normalizedText);
+}
+
 int _noteWordCount(String body) {
   final plainText = _notePlainText(body).trim();
   if (plainText.isEmpty) return 0;
@@ -339,6 +398,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   bool fullCardPreview = false;
   String pageDisplayMode = 'scroll';
   bool showSmartQuoteCard = true;
+  bool previousTitlePickerEnabled = true;
   bool isSearchExpanded=false;
   final noteBackgroundColors=<String, int>{};
   bool globalThemeApplied = false;
@@ -469,6 +529,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       final loadedFullCardPreview = await repository.loadFullCardPreview();
       final loadedPageDisplayMode = await repository.loadPageDisplayMode();
       final loadedSmartQuoteCardEnabled = await repository.loadSmartQuoteCardEnabled();
+      final loadedPreviousTitlePickerEnabled = await repository.loadPreviousTitlePickerEnabled();
       final loadedGlobalThemeApplied = await repository.loadGlobalThemeApplied();
       final loadedGlobalNoteTheme = await repository.loadGlobalNoteTheme();
       notes.addAll(loadedNotes);
@@ -482,6 +543,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       fullCardPreview = loadedFullCardPreview;
       pageDisplayMode = loadedPageDisplayMode;
       showSmartQuoteCard = loadedSmartQuoteCardEnabled;
+      previousTitlePickerEnabled = loadedPreviousTitlePickerEnabled;
       globalThemeApplied = loadedGlobalThemeApplied;
       globalNoteTheme = loadedGlobalNoteTheme;
       textColorPalette.addAll(loadedTextColorPalette);
@@ -549,11 +611,19 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('انصراف')),FilledButton(onPressed:()=>Navigator.pop(c,controller.text.trim()),child:const Text('ایجاد'))])));
     controller.dispose();
     if(name==null||name.trim().isEmpty)return;
+    final nameKey = _duplicateKey(name);
+    if (folders.any((folder) => _duplicateKey(folder.name) == nameKey)) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('این موضوع از قبل وجود دارد؛ نام دیگری انتخاب کن.')),
+      );
+      return;
+    }
     final folder=NoteFolder(DateTime.now().microsecondsSinceEpoch.toString(),name.trim());
     setState((){folders.add(folder);selectedFolderId=folder.id;showUnfiledOnly=false;showAllNotes=false;showPinnedOnly=false;});
     await persistFolders();
   }
-  Future<void> moveNote(Note note) async {
+  Future<Note?> moveNote(Note note) async {
     final folderScrollController = ScrollController();
     final destination = await showDialog<String?>(
       context: context,
@@ -618,20 +688,33 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     );
     folderScrollController.dispose();
 
-    if (destination == null) return;
+    if (!mounted || destination == null) return null;
     final id = destination.isEmpty ? null : destination;
+    Note? movedNote;
     setState(() {
       final i = notes.indexWhere((n) => n.id == note.id);
       if (i >= 0) {
         final n = notes[i];
-        notes[i] = Note(
-          n.id, n.title, n.body, n.updated, List.of(n.images),
+        movedNote = Note(
+          n.id, n.title, n.body, DateTime.now(), List.of(n.images),
           n.themeColor, n.themeTextColor, n.themeFontFamily, id,
           List.of(n.audios), n.backgroundImagePath,
         );
+        notes[i] = movedNote!;
+        if (featuredNote?.id == n.id) featuredNote = movedNote;
       }
     });
+    if (movedNote == null) return null;
     await persist();
+    if (mounted) {
+      final destinationName = id == null
+          ? 'بدون پوشه'
+          : folders.where((folder) => folder.id == id).map((folder) => folder.name).firstOrNull ?? 'پوشه انتخاب‌شده';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('یادداشت به «$destinationName» منتقل شد.')),
+      );
+    }
+    return movedNote;
   }
   Future<void> manageFolders() async {
     await showDialog<void>(
@@ -782,6 +865,14 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     );
     controller.dispose();
     if (name == null || name.isEmpty) return;
+    final nameKey = _duplicateKey(name);
+    if (folders.any((item) => item.id != folder.id && _duplicateKey(item.name) == nameKey)) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('موضوعی با این نام از قبل وجود دارد؛ تغییر نام انجام نشد.')),
+      );
+      return;
+    }
     final index = folders.indexWhere((item) => item.id == folder.id);
     if (index < 0) return;
     setState(() => folders[index] = NoteFolder(folder.id, name));
@@ -864,6 +955,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
           initialAppFontFamily:appInterfaceFontFamily.value,
           initialAppThemeName:appThemeName.value,
           initialShowSmartQuoteCard:showSmartQuoteCard,
+          initialPreviousTitlePickerEnabled:previousTitlePickerEnabled,
           initialBackgroundImagePath: appBackgroundImagePath.value,
           initialBackgroundImageOpacity: appBackgroundOpacity.value * 100,
           onAddCustomFont:() async {
@@ -882,6 +974,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         appBackgroundImagePath.value = result.backgroundImagePath;
         appBackgroundOpacity.value = result.backgroundImageOpacity.clamp(0.0, 100.0) / 100.0;
         showSmartQuoteCard = result.showSmartQuoteCard;
+        previousTitlePickerEnabled = result.previousTitlePickerEnabled;
       });
       await persistThemes();
       await repository.saveRandomThemeNames(randomThemeNames.toList());
@@ -891,6 +984,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       await repository.saveAppBackgroundImagePath(result.backgroundImagePath);
       await repository.saveAppBackgroundImageOpacity(result.backgroundImageOpacity);
       await repository.saveSmartQuoteCardEnabled(result.showSmartQuoteCard);
+      await repository.savePreviousTitlePickerEnabled(result.previousTitlePickerEnabled);
       await HomeWidgetSync.refresh();
     }
   }
@@ -1055,11 +1149,13 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   }
 
   Future<void> edit({Note? note, String? searchQuery, String? folderId}) async {
+    final widgetCustomTitles = await repository.loadQuickNoteCustomTitles();
+    if (!mounted) return;
     final selected = note == null
         ? _defaultThemeForNewNote()
         : NoteTheme('فعلی', note.themeColor, note.themeTextColor, note.themeFontFamily);
     final initialTheme = selected;
-    final result=await Navigator.push<Note>(context,MaterialPageRoute(builder:(_)=>EditorPage(note:note,searchQuery:searchQuery,themes:themes,customFonts:customFonts.keys.toList(),previousTitles:notes.map((item)=>item.title.trim()).where((value)=>value.isNotEmpty).toSet().toList(),existingNotes:List<Note>.of(notes),initialTheme:initialTheme,initialFolderId:note?.folderId??folderId??selectedFolderId,backgroundColorOverride:note == null ? null : _backgroundColorFor(note),pageDisplayMode:pageDisplayMode,onAutoSave:(draft) async { if(!mounted)return; setState(() { final i=notes.indexWhere((n)=>n.id==draft.id); if(i<0){notes.add(draft);}else{notes[i]=draft;} }); await persist(); },onShowNoteMenu:(draft,onSave)=>showNoteMenu(draft,onSave:onSave))));
+    final result=await Navigator.push<Note>(context,MaterialPageRoute(builder:(_)=>EditorPage(note:note,searchQuery:searchQuery,themes:themes,customFonts:customFonts.keys.toList(),previousTitles:notes.map((item)=>item.title.trim()).where((value)=>value.isNotEmpty).toSet().toList(),existingNotes:List<Note>.of(notes),initialTheme:initialTheme,initialFolderId:note?.folderId??folderId??selectedFolderId,backgroundColorOverride:note == null ? null : _backgroundColorFor(note),pageDisplayMode:pageDisplayMode,previousTitlePickerEnabled:previousTitlePickerEnabled,widgetCustomTitles:widgetCustomTitles,onAutoSave:(draft) async { if(!mounted)return; setState(() { final i=notes.indexWhere((n)=>n.id==draft.id); if(i<0){notes.add(draft);}else{notes[i]=draft;} }); await persist(); },onAppendComplete:(sourceNoteId,targetNoteId) async { if(!mounted || sourceNoteId==targetNoteId)return; setState(() { notes.removeWhere((n)=>n.id==sourceNoteId); pinnedNoteIds.remove(sourceNoteId); if(featuredNote?.id==sourceNoteId)featuredNote=null; }); await persist(); await persistPinnedNotes(); _refreshFeaturedNote(); },onMoveNote:moveNote,onDeleteNote:removeWithResult,onShowNoteMenu:(draft,onSave,onEdit,onMove,onDelete,onTheme,anchorContext)=>showNoteMenu(draft,onSave:onSave,onEdit:onEdit,onMove:onMove,onDelete:onDelete,onTheme:onTheme,anchorContext:anchorContext))));
     if(result==null){_refreshFeaturedNote();return;}
     setState(() { final i=notes.indexWhere((n)=>n.id==result.id); if(i<0){notes.add(result);}else{notes[i]=result;} if(featuredNote?.id==result.id)featuredNote=result; });
     await persist();
@@ -1068,7 +1164,8 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   void _startNoteHold(Note note) {
     _noteHoldTimer?.cancel();
     _noteHoldTriggered = false;
-    _noteHoldTimer = Timer(const Duration(seconds: 1), () {
+    // Avoid interpreting a slightly slow ordinary tap as a long press.
+    _noteHoldTimer = Timer(const Duration(milliseconds: 1500), () {
       if (!mounted || _selectionMode) return;
       _noteHoldTriggered = true;
       setState(() => _revealedNoteMenuId = note.id);
@@ -1402,10 +1499,34 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   }
 
   Future<void> remove(Note n) async {
-    final yes=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(
-      title:const Text('حذف یادداشت؟'),content:const Text('این یادداشت حذف خواهد شد.'),
-      actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('انصراف')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('حذف'))]));
-    if(yes==true){setState((){notes.removeWhere((x)=>x.id==n.id);if(featuredNote?.id==n.id)featuredNote=_randomNote(notes);});await persist();}
+    await removeWithResult(n);
+  }
+
+  Future<bool> removeWithResult(Note n) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('حذف یادداشت؟'),
+        content: const Text('این یادداشت حذف خواهد شد.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('انصراف'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return false;
+    setState(() {
+      notes.removeWhere((item) => item.id == n.id);
+      if (featuredNote?.id == n.id) featuredNote = _randomNote(notes);
+    });
+    await persist();
+    return true;
   }
 
   String _xmlEscape(String value) => value.replaceAll('&', '&amp;')
@@ -1813,14 +1934,14 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> changeNoteTheme(Note note) async {
+  Future<NoteTheme?> changeNoteTheme(Note note) async {
     if (themes.isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('هنوز تمی برای انتخاب وجود ندارد.')),
         );
       }
-      return;
+      return null;
     }
 
     final selectedTheme = await showDialog<NoteTheme>(
@@ -1891,9 +2012,9 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       ),
     );
 
-    if (selectedTheme == null || !mounted) return;
+    if (selectedTheme == null || !mounted) return null;
     final index = notes.indexWhere((item) => item.id == note.id);
-    if (index < 0) return;
+    if (index < 0) return null;
     final current = notes[index];
     setState(() {
       notes[index] = Note(
@@ -1918,34 +2039,120 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         SnackBar(content: Text('تم «${selectedTheme.name}» برای این یادداشت اعمال شد.')),
       );
     }
+    return selectedTheme;
   }
 
-  void showNoteMenu(Note note, {Future<void> Function()? onSave}) {
-    showModalBottomSheet<void>(context: context, builder: (sheetContext) =>
-      Directionality(textDirection: TextDirection.rtl, child: SafeArea(child: Wrap(children: [
+  Future<void> showNoteMenu(
+    Note note, {
+    Future<void> Function()? onSave,
+    VoidCallback? onEdit,
+    Future<Note?> Function(Note note)? onMove,
+    Future<bool> Function(Note note)? onDelete,
+    ValueChanged<NoteTheme>? onTheme,
+    required BuildContext anchorContext,
+  }) async {
+    final overlay = Overlay.of(anchorContext).context.findRenderObject() as RenderBox;
+    final anchor = anchorContext.findRenderObject() as RenderBox;
+    final anchorRect = Rect.fromPoints(
+      anchor.localToGlobal(Offset.zero, ancestor: overlay),
+      anchor.localToGlobal(anchor.size.bottomRight(Offset.zero), ancestor: overlay),
+    );
+    final selected = await showMenu<String>(
+      context: anchorContext,
+      position: RelativeRect.fromRect(anchorRect, Offset.zero & overlay.size),
+      constraints: const BoxConstraints(minWidth: 184, maxWidth: 224),
+      items: [
+        if (onEdit != null)
+          const PopupMenuItem<String>(
+            value: 'edit',
+            height: 38,
+            padding: EdgeInsets.symmetric(horizontal: 10),
+            child: _CompactNoteMenuItem(icon: Icons.edit_outlined, label: 'ویرایش'),
+          ),
         if (onSave != null)
-          ListTile(leading: const Icon(Icons.save_outlined), title: const Text('ذخیره یادداشت'), onTap: () { Navigator.pop(sheetContext); onSave(); }),
-        ListTile(leading: Icon(pinnedNoteIds.contains(note.id) ? Icons.push_pin : Icons.push_pin_outlined),
-          title: Text(pinnedNoteIds.contains(note.id) ? 'برداشتن سنجاق یادداشت' : 'سنجاق کردن یادداشت'),
-          onTap: () { Navigator.pop(sheetContext); togglePinnedNote(note); }),
-        ListTile(leading: const Icon(Icons.file_download_outlined),
-          title: const Text('خروجی Word برای این یادداشت'),
-          onTap: () { Navigator.pop(sheetContext); exportDocx([note]); }),
-        ListTile(leading: const Icon(Icons.file_open_outlined),
-          title: const Text('وارد کردن فایل Word'),
-          onTap: () { Navigator.pop(sheetContext); importDocx(); }),
-        ListTile(
-          leading: const Icon(Icons.palette_outlined),
-          title: const Text('تغییر تم'),
-          onTap: () { Navigator.pop(sheetContext); changeNoteTheme(note); },
+          const PopupMenuItem<String>(
+            value: 'save',
+            height: 38,
+            padding: EdgeInsets.symmetric(horizontal: 10),
+            child: _CompactNoteMenuItem(icon: Icons.save_outlined, label: 'ذخیره یادداشت'),
+          ),
+        PopupMenuItem<String>(
+          value: 'pin',
+          height: 38,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: _CompactNoteMenuItem(
+            icon: pinnedNoteIds.contains(note.id) ? Icons.push_pin : Icons.push_pin_outlined,
+            label: pinnedNoteIds.contains(note.id) ? 'برداشتن سنجاق یادداشت' : 'سنجاق کردن یادداشت',
+          ),
         ),
-        ListTile(leading: const Icon(Icons.drive_file_move_outline),
-          title: const Text('انتقال به پوشه'),
-          onTap: () { Navigator.pop(sheetContext); moveNote(note); }),
-        ListTile(leading: const Icon(Icons.delete_outline, color: Colors.red),
-          title: const Text('حذف یادداشت'),
-          onTap: () { Navigator.pop(sheetContext); remove(note); }),
-      ]))));
+        const PopupMenuItem<String>(
+          value: 'export',
+          height: 38,
+          padding: EdgeInsets.symmetric(horizontal: 10),
+          child: _CompactNoteMenuItem(icon: Icons.file_download_outlined, label: 'خروجی Word'),
+        ),
+        const PopupMenuItem<String>(
+          value: 'import',
+          height: 38,
+          padding: EdgeInsets.symmetric(horizontal: 10),
+          child: _CompactNoteMenuItem(icon: Icons.file_open_outlined, label: 'وارد کردن فایل Word'),
+        ),
+        const PopupMenuItem<String>(
+          value: 'theme',
+          height: 38,
+          padding: EdgeInsets.symmetric(horizontal: 10),
+          child: _CompactNoteMenuItem(icon: Icons.palette_outlined, label: 'تغییر تم'),
+        ),
+        const PopupMenuItem<String>(
+          value: 'move',
+          height: 38,
+          padding: EdgeInsets.symmetric(horizontal: 10),
+          child: _CompactNoteMenuItem(icon: Icons.drive_file_move_outline, label: 'انتقال به پوشه'),
+        ),
+        const PopupMenuItem<String>(
+          value: 'delete',
+          height: 38,
+          padding: EdgeInsets.symmetric(horizontal: 10),
+          child: _CompactNoteMenuItem(icon: Icons.delete_outline, label: 'حذف یادداشت', isDestructive: true),
+        ),
+      ],
+    );
+
+    if (!mounted || selected == null) return;
+    switch (selected) {
+      case 'edit':
+        onEdit?.call();
+        break;
+      case 'save':
+        await onSave?.call();
+        break;
+      case 'pin':
+        await togglePinnedNote(note);
+        break;
+      case 'export':
+        await exportDocx([note]);
+        break;
+      case 'import':
+        await importDocx();
+        break;
+      case 'theme':
+        final selectedTheme = await changeNoteTheme(note);
+        if (selectedTheme != null) onTheme?.call(selectedTheme);
+        break;
+      case 'move':
+        if (onMove != null) {
+          await onMove(note);
+        } else {
+          await moveNote(note);
+        }
+        break;
+      case 'delete':
+        final deleted = onDelete != null
+            ? await onDelete(note)
+            : await removeWithResult(note);
+        if (deleted) break;
+        break;
+    }
   }
 
   String date(DateTime d) => '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')}';
@@ -2271,14 +2478,16 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                                 ),
                               ),
                               if (menuVisible)
-                                IconButton(
-                                  tooltip: 'گزینه‌های یادداشت',
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed: () {
-                                    setState(() => _revealedNoteMenuId = null);
-                                    showNoteMenu(n);
-                                  },
-                                  icon: const Icon(Icons.more_vert),
+                                Builder(
+                                  builder: (menuAnchorContext) => IconButton(
+                                    tooltip: 'گزینه‌های یادداشت',
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () {
+                                      setState(() => _revealedNoteMenuId = null);
+                                      showNoteMenu(n, anchorContext: menuAnchorContext);
+                                    },
+                                    icon: const Icon(Icons.more_vert),
+                                  ),
                                 ),
                             ],
                           ),
@@ -2498,14 +2707,28 @@ class _FolderManagerDialogState extends State<FolderManagerDialog> {
 
   Future<void> _create() async {
     final name = await _askName(title: 'ایجاد پوشه');
-    if (name == null) return;
+    if (!mounted || name == null) return;
+    final nameKey = _duplicateKey(name);
+    if (folders.any((folder) => _duplicateKey(folder.name) == nameKey)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('این موضوع از قبل وجود دارد؛ نام دیگری انتخاب کن.')),
+      );
+      return;
+    }
     setState(() => folders.add(NoteFolder(DateTime.now().microsecondsSinceEpoch.toString(), name)));
     await widget.onSave(folders, deletedIds);
   }
 
   Future<void> _rename(NoteFolder folder) async {
     final name = await _askName(title: 'تغییر نام پوشه', initial: folder.name);
-    if (name == null) return;
+    if (!mounted || name == null) return;
+    final nameKey = _duplicateKey(name);
+    if (folders.any((item) => item.id != folder.id && _duplicateKey(item.name) == nameKey)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('موضوعی با این نام از قبل وجود دارد؛ تغییر نام انجام نشد.')),
+      );
+      return;
+    }
     setState(() {
       final index = folders.indexWhere((f) => f.id == folder.id);
       if (index >= 0) folders[index] = NoteFolder(folder.id, name);
@@ -2602,20 +2825,57 @@ class _FolderManagerDialogState extends State<FolderManagerDialog> {
   );
 }
 
+class _CompactNoteMenuItem extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool isDestructive;
+
+  const _CompactNoteMenuItem({
+    required this.icon,
+    required this.label,
+    this.isDestructive = false,
+  });
+
+  @override
+  Widget build(BuildContext context) => Row(
+    textDirection: TextDirection.rtl,
+    children: [
+      Icon(icon, size: 18, color: isDestructive ? Colors.red : null),
+      const SizedBox(width: 9),
+      Flexible(
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 12.5,
+            color: isDestructive ? Colors.red : null,
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
 class EditorPage extends StatefulWidget {
   final Note? note;
   final String? searchQuery;
   final Future<void> Function(Note note) onAutoSave;
-  final void Function(Note note, Future<void> Function() onSave) onShowNoteMenu;
+  final Future<void> Function(String sourceNoteId, String targetNoteId) onAppendComplete;
+  final Future<Note?> Function(Note note) onMoveNote;
+  final Future<bool> Function(Note note) onDeleteNote;
+  final void Function(Note note, Future<void> Function()? onSave, VoidCallback? onEdit, Future<Note?> Function(Note note)? onMove, Future<bool> Function(Note note)? onDelete, ValueChanged<NoteTheme>? onTheme, BuildContext anchorContext) onShowNoteMenu;
   final List<NoteTheme> themes;
   final List<String> customFonts;
   final List<String> previousTitles;
+  final List<String> widgetCustomTitles;
   final List<Note> existingNotes;
   final NoteTheme initialTheme;
   final String? initialFolderId;
   final int? backgroundColorOverride;
   final String pageDisplayMode;
-  const EditorPage({super.key,this.note,this.searchQuery,required this.themes,required this.customFonts,required this.previousTitles,required this.existingNotes,required this.initialTheme,required this.onAutoSave,required this.onShowNoteMenu, this.initialFolderId, this.backgroundColorOverride, this.pageDisplayMode = 'scroll'});
+  final bool previousTitlePickerEnabled;
+  const EditorPage({super.key,this.note,this.searchQuery,required this.themes,required this.customFonts,required this.previousTitles,required this.widgetCustomTitles,required this.existingNotes,required this.initialTheme,required this.onAutoSave,required this.onAppendComplete,required this.onMoveNote,required this.onDeleteNote,required this.onShowNoteMenu, this.initialFolderId, this.backgroundColorOverride, this.pageDisplayMode = 'scroll', this.previousTitlePickerEnabled = true});
   @override
   State<EditorPage> createState()=>_EditorPageState();
 }
@@ -2623,7 +2883,10 @@ class EditorPage extends StatefulWidget {
 class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   late final TextEditingController title;
   late final quill.QuillController controller;
-  late final String draftId;
+  late final FocusNode _editorFocusNode;
+  late final ScrollController _editorScrollController;
+  late String draftId;
+  Note? _activeNote;
   Timer? _autoSaveTimer;
   final AudioRecorder recorder = AudioRecorder();
   final AudioPlayer audioPlayer = AudioPlayer();
@@ -2633,7 +2896,14 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   List<int> _searchPositions = [];
   int _searchPositionIndex = 0;
   Note? _appendTarget;
+  String _titleQuery = '';
+  bool _showTitleSuggestions = false;
   bool _showAdditionalToolbar = false;
+  bool isEditing = false;
+  DateTime? _lastPageTapAt;
+  Offset? _lastPageTapPosition;
+  Offset? _pagePointerDownPosition;
+  bool _pagePointerMoved = false;
   double editorLineSpacing = 2.0;
   double editorPageMargin = 14.0;
   double editorBackgroundOpacity = 100.0;
@@ -2702,16 +2972,23 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    draftId = widget.note?.id ?? DateTime.now().microsecondsSinceEpoch.toString();
-    title = TextEditingController(text: widget.note?.title ?? '');
-    final doc = _loadDocument(widget.note?.body, widget.note?.images ?? const []);
+    _activeNote = widget.note;
+    draftId = _activeNote?.id ?? DateTime.now().microsecondsSinceEpoch.toString();
+    isEditing = _activeNote == null;
+    title = TextEditingController(text: _activeNote?.title ?? '');
+    final doc = _loadDocument(_activeNote?.body, _activeNote?.images ?? const []);
     audioPlayer.onPlayerComplete.listen((_) { if (mounted) setState(() => currentlyPlayingEditorAudio = null); });
     controller = quill.QuillController(
       document: doc,
       selection: const TextSelection.collapsed(offset: 0),
     );
+    controller.readOnly = !isEditing;
+    // Keep editor focus and scrolling stable across autosave-driven rebuilds.
+    // QuillEditor.basic creates its own FocusNode when none is supplied.
+    _editorFocusNode = FocusNode();
+    _editorScrollController = ScrollController();
     _loadGlobalEditorSettings();
-    if (widget.note == null) {
+    if (_activeNote == null) {
       controller.formatSelection(quill.Attribute.fromKeyValue('size', '20'));
     }
     _rebuildSearchPositions();
@@ -2722,12 +2999,67 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     }
     title.addListener(_scheduleAutoSave);
     controller.addListener(_scheduleAutoSave);
-    themeColor = widget.backgroundColorOverride ?? widget.note?.themeColor ?? widget.initialTheme.backgroundColor;
-    themeTextColor = widget.note?.themeTextColor ?? widget.initialTheme.textColor;
-    themeFontFamily = widget.note?.themeFontFamily ?? widget.initialTheme.fontFamily;
-    folderId = widget.note?.folderId ?? widget.initialFolderId;
-    backgroundImagePath = widget.note?.backgroundImagePath;
-    audioPaths.addAll(widget.note?.audios ?? const []);
+    themeColor = widget.backgroundColorOverride ?? _activeNote?.themeColor ?? widget.initialTheme.backgroundColor;
+    themeTextColor = _activeNote?.themeTextColor ?? widget.initialTheme.textColor;
+    themeFontFamily = _activeNote?.themeFontFamily ?? widget.initialTheme.fontFamily;
+    folderId = _activeNote?.folderId ?? widget.initialFolderId;
+    backgroundImagePath = _activeNote?.backgroundImagePath;
+    audioPaths.addAll(_activeNote?.audios ?? const []);
+  }
+
+  void _enableEditing({bool requestFocus = true}) {
+    if (!mounted || isEditing) return;
+    setState(() {
+      isEditing = true;
+      controller.readOnly = false;
+    });
+    if (requestFocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && isEditing) _editorFocusNode.requestFocus();
+      });
+    }
+  }
+
+  void _handlePagePointerDown(PointerDownEvent event) {
+    _pagePointerDownPosition = event.position;
+    _pagePointerMoved = false;
+  }
+
+  void _handlePagePointerMove(PointerMoveEvent event) {
+    final start = _pagePointerDownPosition;
+    if (start != null && (event.position - start).distance > 12) {
+      _pagePointerMoved = true;
+    }
+  }
+
+  void _handlePagePointerUp(PointerUpEvent event) {
+    final wasScrollOrDrag = _pagePointerMoved;
+    _pagePointerDownPosition = null;
+    _pagePointerMoved = false;
+    if (wasScrollOrDrag) {
+      _lastPageTapAt = null;
+      _lastPageTapPosition = null;
+      return;
+    }
+    if (_activeNote == null || isEditing) {
+      _lastPageTapAt = null;
+      _lastPageTapPosition = null;
+      return;
+    }
+    final now = DateTime.now();
+    final previousAt = _lastPageTapAt;
+    final previousPosition = _lastPageTapPosition;
+    if (previousAt != null &&
+        previousPosition != null &&
+        now.difference(previousAt) <= const Duration(milliseconds: 350) &&
+        (event.position - previousPosition).distance <= 40) {
+      _lastPageTapAt = null;
+      _lastPageTapPosition = null;
+      _enableEditing(requestFocus: true);
+      return;
+    }
+    _lastPageTapAt = now;
+    _lastPageTapPosition = event.position;
   }
 
   void _rebuildSearchPositions() {
@@ -2954,6 +3286,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     BuildContext imageContext,
     quill.EmbedContext embedContext,
   ) async {
+    if (!isEditing) return;
     final imagePath = embedContext.node.value.data;
     if (imagePath is! String || imagePath.isEmpty) {
       if (mounted && imageContext.mounted) {
@@ -3118,46 +3451,52 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     );
     searchController.dispose();
     if (selectedTitle != null && mounted) {
-      if (widget.note != null) {
-        // In edit mode, reuse the selected title as a rename only. Do not
-        // route the existing note through the new-note append workflow.
-        title.value = TextEditingValue(
-          text: selectedTitle,
-          selection: TextSelection.collapsed(offset: selectedTitle.length),
-        );
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('عنوان یادداشت به «$selectedTitle» تغییر کرد.')),
-        );
-        return;
-      }
-
-      final matchingNotes = widget.existingNotes
-          .where((note) => note.title.trim() == selectedTitle.trim())
-          .toList();
-      if (matchingNotes.length > 1) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('چند یادداشت با این عنوان وجود دارد؛ برای جلوگیری از تغییر یادداشت اشتباه، ذخیره انجام نشد.')),
-        );
-        return;
-      }
-      if (matchingNotes.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('یادداشت انتخاب‌شده پیدا نشد. فهرست را به‌روزرسانی کن و دوباره تلاش کن.')),
-        );
-        return;
-      }
-
-      // Keep the original note as the append base. Autosave can then rebuild
-      // the same merged result without appending the draft repeatedly.
-      setState(() => _appendTarget = matchingNotes.single);
-      title.value = TextEditingValue(
-        text: selectedTitle,
-        selection: TextSelection.collapsed(offset: selectedTitle.length),
-      );
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('متن جدید در انتهای یادداشت «$selectedTitle» ذخیره می‌شود.')),
-      );
+      await _applyPreviousTitle(selectedTitle);
     }
+  }
+
+  Future<void> _applyPreviousTitle(String selectedTitle) async {
+    if (!mounted || !widget.previousTitlePickerEnabled) return;
+    final selectedTitleKey = _duplicateKey(selectedTitle);
+    final matchingNotes = widget.existingNotes
+        .where((note) => _duplicateKey(note.title) == selectedTitleKey)
+        .toList();
+    if (matchingNotes.length > 1) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('چند یادداشت با این عنوان وجود دارد؛ برای جلوگیری از تغییر یادداشت اشتباه، ذخیره انجام نشد.')),
+      );
+      return;
+    }
+    if (matchingNotes.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('یادداشت انتخاب‌شده پیدا نشد. فهرست را به‌روزرسانی کن و دوباره تلاش کن.')),
+      );
+      return;
+    }
+    if (_activeNote?.id == matchingNotes.single.id) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('این یادداشت همین حالا باز است؛ برای جلوگیری از تکرار، عنوان دیگری انتخاب کن.')),
+      );
+      return;
+    }
+    final target = matchingNotes.single;
+    setState(() {
+      _appendTarget = target;
+      _titleQuery = '';
+      _showTitleSuggestions = false;
+      folderId = target.folderId;
+      themeColor = target.themeColor;
+      themeTextColor = target.themeTextColor;
+      themeFontFamily = target.themeFontFamily;
+      backgroundImagePath = target.backgroundImagePath;
+    });
+    title.value = TextEditingValue(
+      text: selectedTitle,
+      selection: TextSelection.collapsed(offset: selectedTitle.length),
+    );
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('متن جدید در انتهای یادداشت «$selectedTitle» ذخیره می‌شود.')),
+    );
   }
 
   Note? _buildNote() {
@@ -3246,16 +3585,16 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
         marker + jsonEncode(mergedDelta),
         DateTime.now(),
         allImages,
-        target.themeColor,
-        target.themeTextColor,
-        target.themeFontFamily,
-        target.folderId,
+        themeColor,
+        themeTextColor,
+        themeFontFamily,
+        folderId,
         allAudios,
-        target.backgroundImagePath,
+        backgroundImagePath,
       );
     }
 
-    if (widget.note == null && title.text.trim().isEmpty && plain.isEmpty && !hasContent && audioPaths.isEmpty && backgroundImagePath == null) return null;
+    if (_activeNote == null && title.text.trim().isEmpty && plain.isEmpty && !hasContent && audioPaths.isEmpty && backgroundImagePath == null) return null;
     final imagePaths = <String>[];
     for (final op in delta) {
       if (op['insert'] is Map) {
@@ -3265,7 +3604,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     }
     return Note(
       draftId, title.text.trim(), marker + jsonEncode(delta), DateTime.now(), imagePaths,
-      widget.note?.themeColor ?? themeColor, themeTextColor, themeFontFamily, folderId, List.of(audioPaths), backgroundImagePath,
+      themeColor, themeTextColor, themeFontFamily, folderId, List.of(audioPaths), backgroundImagePath,
     );
   }
 
@@ -3727,15 +4066,72 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     );
   }
 
+  String? _duplicateDraftError(Note draft) {
+    final excludedIds = <String>{
+      if (_activeNote != null) _activeNote!.id,
+      if (_appendTarget != null) _appendTarget!.id,
+    };
+    final candidates = widget.existingNotes
+        .where((existing) => !excludedIds.contains(existing.id))
+        .toList();
+
+    final titleKey = _duplicateKey(draft.title);
+    final originalTitleKey = _duplicateKey(_activeNote?.title ?? '');
+    final titleChanged = _activeNote == null ||
+        _appendTarget != null ||
+        titleKey != originalTitleKey;
+    final matchesWidgetCustomTitle = widget.widgetCustomTitles.any((existingTitle) =>
+        _duplicateKey(existingTitle) == titleKey &&
+        (_appendTarget == null ||
+            _duplicateKey(existingTitle) != _duplicateKey(_appendTarget!.title)));
+    if (titleChanged && titleKey.isNotEmpty &&
+        (matchesWidgetCustomTitle ||
+            candidates.any((existing) => _duplicateKey(existing.title) == titleKey))) {
+      return 'عنوان «${draft.title}» از قبل وجود دارد؛ عنوان دیگری انتخاب کن.';
+    }
+
+    final draftTextKey = _duplicateKey(_notePlainText(draft.body));
+    final originalTextKey = _duplicateKey(
+      _activeNote == null ? '' : _notePlainText(_activeNote!.body),
+    );
+    final contentChanged = _activeNote == null ||
+        _appendTarget != null ||
+        draftTextKey != originalTextKey;
+    if (contentChanged && draftTextKey.isNotEmpty &&
+        candidates.any((existing) =>
+            _noteContainsExactText(existing.body, draftTextKey))) {
+      return 'این نوشته قبلاً ثبت شده است؛ متن تکراری ذخیره نمی‌شود.';
+    }
+
+    if (_appendTarget != null) {
+      final appendedTextKey = _duplicateKey(controller.document.toPlainText());
+      if (appendedTextKey.isNotEmpty) {
+        final duplicatesAnotherNote = candidates.any((existing) =>
+            _noteContainsExactText(existing.body, appendedTextKey));
+        final duplicatesDestination = _noteContainsExactText(
+          _appendTarget!.body,
+          appendedTextKey,
+        );
+        if (duplicatesAnotherNote || duplicatesDestination) {
+          return 'متنی که می‌خواهی منتقل کنی قبلاً در دفترچه ثبت شده است؛ انتقال انجام نشد.';
+        }
+      }
+    }
+    return null;
+  }
+
   void _scheduleAutoSave() {
+    if (!isEditing) return;
     _autoSaveTimer?.cancel();
     _autoSaveTimer = Timer(const Duration(milliseconds: 500), _persistDraft);
   }
 
   Future<void> _persistDraft() async {
+    if (!isEditing) return;
     _autoSaveTimer?.cancel();
     final draft = _buildNote();
-    if (draft != null) await widget.onAutoSave(draft);
+    if (draft == null || _duplicateDraftError(draft) != null) return;
+    await widget.onAutoSave(draft);
   }
 
   @override
@@ -3754,8 +4150,51 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       Navigator.pop(context);
       return;
     }
+    final duplicateError = _duplicateDraftError(note);
+    if (duplicateError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(duplicateError)),
+      );
+      return;
+    }
     await widget.onAutoSave(note);
-    if (mounted) Navigator.pop(context, note);
+    final sourceNote = _activeNote;
+    final appendTarget = _appendTarget;
+    if (sourceNote != null && appendTarget != null && sourceNote.id != appendTarget.id) {
+      // Complete the move only after the destination has been persisted.
+      // Autosave intentionally keeps the source until the user confirms Save.
+      await widget.onAppendComplete(sourceNote.id, appendTarget.id);
+    }
+    if (!mounted) return;
+    setState(() {
+      _activeNote = note;
+      draftId = note.id;
+      _appendTarget = null;
+      isEditing = false;
+      controller.readOnly = true;
+      themeColor = note.themeColor;
+      themeTextColor = note.themeTextColor;
+      themeFontFamily = note.themeFontFamily;
+      folderId = note.folderId;
+      backgroundImagePath = note.backgroundImagePath;
+      _showAdditionalToolbar = false;
+      _titleQuery = '';
+      _showTitleSuggestions = false;
+    });
+    title.value = TextEditingValue(
+      text: note.title,
+      selection: TextSelection.collapsed(offset: note.title.length),
+    );
+    controller.document = _loadDocument(note.body, note.images);
+    controller.updateSelection(
+      const TextSelection.collapsed(offset: 0),
+      quill.ChangeSource.local,
+    );
+    audioPaths
+      ..clear()
+      ..addAll(note.audios);
+    _autoSaveTimer?.cancel();
+    FocusScope.of(context).unfocus();
   }
 
   @override
@@ -3766,6 +4205,8 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     title.removeListener(_scheduleAutoSave);
     controller.removeListener(_scheduleAutoSave);
     title.dispose();
+    _editorFocusNode.dispose();
+    _editorScrollController.dispose();
     recorder.dispose();
     audioPlayer.dispose();
     controller.dispose();
@@ -3778,13 +4219,51 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     child: Scaffold(
       resizeToAvoidBottomInset: true,
       appBar: AppBar(actions: [
-        IconButton(
-          tooltip: 'گزینه‌های یادداشت',
-          icon: const Icon(Icons.more_vert),
-          onPressed: () {
-            final draft = _buildNote();
-            if (draft != null) widget.onShowNoteMenu(draft, save);
-          },
+        Builder(
+          builder: (menuAnchorContext) => IconButton(
+            tooltip: 'گزینه‌های یادداشت',
+            icon: const Icon(Icons.more_vert),
+            onPressed: () {
+              final draft = _buildNote();
+              if (draft != null) {
+                widget.onShowNoteMenu(
+                  draft,
+                  isEditing ? save : null,
+                  isEditing ? null : _enableEditing,
+                  (draft) async {
+                    final moved = await widget.onMoveNote(draft);
+                    if (moved != null && mounted) {
+                      setState(() => folderId = moved.folderId);
+                    }
+                    return moved;
+                  },
+                  (draft) async {
+                    final deleted = await widget.onDeleteNote(draft);
+                    if (!context.mounted) return deleted;
+                    if (deleted) {
+                      _autoSaveTimer?.cancel();
+                      setState(() {
+                        isEditing = false;
+                        controller.readOnly = true;
+                      });
+                      Navigator.pop(context);
+                    }
+                    return deleted;
+                  },
+                  (theme) {
+                    if (!mounted) return;
+                    setState(() {
+                      themeColor = theme.backgroundColor;
+                      themeTextColor = theme.textColor;
+                      themeFontFamily = theme.fontFamily;
+                    });
+                    _scheduleAutoSave();
+                  },
+                  menuAnchorContext,
+                );
+              }
+            },
+          ),
         ),
         if (widget.searchQuery != null && _searchPositions.isNotEmpty) ...[
           IconButton(tooltip: 'نتیجه قبلی', onPressed: _searchPositionIndex > 0 ? () => _moveSearchOccurrence(-1) : null, icon: const Icon(Icons.keyboard_arrow_up)),
@@ -3795,7 +4274,18 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       backgroundColor: Colors.transparent,
       body: Column(children: [
         Expanded(
-          child: Container(
+          child: Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: _handlePagePointerDown,
+            onPointerMove: _handlePagePointerMove,
+            onPointerUp: _handlePagePointerUp,
+            onPointerCancel: (_) {
+              _pagePointerDownPosition = null;
+              _pagePointerMoved = false;
+              _lastPageTapAt = null;
+              _lastPageTapPosition = null;
+            },
+            child: Container(
             color: Color(themeColor),
             child: Stack(
               fit: StackFit.expand,
@@ -3829,23 +4319,77 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                 Column(children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(children: [
-              Expanded(
-                child: TextField(
-                  controller: title,
-                  readOnly: _appendTarget != null,
-                  autofocus: false,
-                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(themeTextColor), fontFamily: themeFontFamily),
-                  decoration: const InputDecoration(hintText: 'عنوان', border: InputBorder.none),
-                ),
-              ),
-              IconButton(
-                tooltip: 'انتخاب از عنوان‌های قبلی',
-                onPressed: widget.previousTitles.isEmpty ? null : _choosePreviousTitle,
-                icon: const Icon(Icons.add_circle_outline),
-                color: Color(themeTextColor),
-              ),
-            ]),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(children: [
+                  if (widget.previousTitlePickerEnabled && isEditing)
+                    IconButton(
+                      tooltip: 'انتخاب از عنوان‌های قبلی',
+                      onPressed: widget.previousTitles.isEmpty ? null : _choosePreviousTitle,
+                      icon: const Icon(Icons.add_circle_outline),
+                      color: Color(themeTextColor),
+                    ),
+                  Expanded(
+                    child: TextField(
+                      controller: title,
+                      readOnly: !isEditing || _appendTarget != null,
+                      autofocus: false,
+                      style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(themeTextColor), fontFamily: themeFontFamily),
+                      decoration: const InputDecoration(hintText: 'عنوان', border: InputBorder.none),
+                      onChanged: (value) {
+                        if (!widget.previousTitlePickerEnabled) {
+                          if (_titleQuery.isNotEmpty || _showTitleSuggestions) {
+                            setState(() {
+                              _titleQuery = '';
+                              _showTitleSuggestions = false;
+                            });
+                          }
+                          return;
+                        }
+                        setState(() {
+                          _titleQuery = value.trim();
+                          _showTitleSuggestions =
+                              _titleQuery.isNotEmpty && _appendTarget == null;
+                        });
+                      },
+                    ),
+                  ),
+                ]),
+                if (widget.previousTitlePickerEnabled && isEditing && _showTitleSuggestions && _titleQuery.isNotEmpty && _appendTarget == null)
+                  Builder(builder: (context) {
+                    final query = _duplicateKey(_titleQuery);
+                    final matches = widget.previousTitles
+                        .where((value) => value.trim().isNotEmpty)
+                        .where((value) => _activeNote == null || _duplicateKey(value) != _duplicateKey(_activeNote!.title))
+                        .where((value) => _duplicateKey(value).contains(query))
+                        .toSet()
+                        .toList()
+                      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+                    if (matches.isEmpty) return const SizedBox.shrink();
+                    return Container(
+                      constraints: const BoxConstraints(maxHeight: 144),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.surface,
+                        border: Border.all(color: Theme.of(context).dividerColor),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        padding: EdgeInsets.zero,
+                        itemCount: matches.length > 5 ? 5 : matches.length,
+                        separatorBuilder: (_, _) => Divider(height: 1, color: Theme.of(context).dividerColor),
+                        itemBuilder: (context, index) => ListTile(
+                          dense: true,
+                          visualDensity: VisualDensity.compact,
+                          title: Text(matches[index], maxLines: 1, overflow: TextOverflow.ellipsis),
+                          onTap: () => _applyPreviousTitle(matches[index]),
+                        ),
+                      ),
+                    );
+                  }),
+              ],
+            ),
           ),
           const SizedBox(height: 4),
           Expanded(
@@ -3868,9 +4412,14 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                       ),
                       child: quill.QuillEditor.basic(
                         controller: controller,
+                        focusNode: _editorFocusNode,
+                        scrollController: _editorScrollController,
                         config: quill.QuillEditorConfig(
                           padding: EdgeInsets.all(editorPageMargin),
                           placeholder: 'تایپ را آغاز کنید ...',
+                          autoFocus: false,
+                          enableInteractiveSelection: true,
+                          enableSelectionToolbar: true,
                           embedBuilders: _noteEditorEmbedBuilders(onImageTap: _editEmbeddedImage),
                         ),
                       ),
@@ -3878,9 +4427,14 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                   )
                 : quill.QuillEditor.basic(
                     controller: controller,
+                    focusNode: _editorFocusNode,
+                    scrollController: _editorScrollController,
                     config: quill.QuillEditorConfig(
                       padding: EdgeInsets.all(editorPageMargin),
                       placeholder: 'تایپ را آغاز کنید ...',
+                      autoFocus: false,
+                      enableInteractiveSelection: true,
+                      enableSelectionToolbar: true,
                       embedBuilders: _noteEditorEmbedBuilders(onImageTap: _editEmbeddedImage),
                     ),
                   ),
@@ -3903,14 +4457,14 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                         ),
                         label: Text('پخش ویس ${i + 1}'),
                         onPressed: () => playAudio(audioPaths[i]),
-                        onDeleted: () => setState(() {
+                        onDeleted: isEditing ? () => setState(() {
                           if (currentlyPlayingEditorAudio == audioPaths[i]) {
                             audioPlayer.stop();
                             currentlyPlayingEditorAudio = null;
                           }
                           audioPaths.removeAt(i);
                           _scheduleAutoSave();
-                        }),
+                        }) : null,
                       ),
                     ),
                 ],
@@ -3919,12 +4473,13 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
         ]),
               ],
             ),
+            ),
           ),
         ),
         // The editor body is resized by Scaffold for the IME. Keeping the
         // toolbar inside that resized body docks it immediately above the
         // keyboard instead of relying on bottomNavigationBar positioning.
-        if (MediaQuery.viewInsetsOf(context).bottom > 0)
+        if (isEditing && MediaQuery.viewInsetsOf(context).bottom > 0)
           SafeArea(
             top: false,
             bottom: false,

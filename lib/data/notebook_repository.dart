@@ -164,6 +164,7 @@ class NotebookRepository {
 
   static const _fullCardPreviewKey = 'notebook_full_card_preview';
   static const _smartQuoteCardEnabledKey = 'notebook_smart_quote_card_enabled';
+  static const _previousTitlePickerEnabledKey = 'notebook_previous_title_picker_enabled';
 
   Future<bool> loadFullCardPreview() async {
     final prefs = await SharedPreferences.getInstance();
@@ -174,6 +175,20 @@ class NotebookRepository {
     final prefs = await SharedPreferences.getInstance();
     if (!await prefs.setBool(_fullCardPreviewKey, value)) {
       throw StateError('Unable to persist full card preview setting');
+    }
+  }
+
+
+
+  Future<bool> loadPreviousTitlePickerEnabled() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_previousTitlePickerEnabledKey) ?? true;
+  }
+
+  Future<void> savePreviousTitlePickerEnabled(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setBool(_previousTitlePickerEnabledKey, value)) {
+      throw StateError('Unable to persist previous title picker setting');
     }
   }
 
@@ -193,6 +208,12 @@ class NotebookRepository {
   static const _widgetSelectedNoteIdsKey = 'notebook_widget_selected_note_ids';
   static const _widgetSelectedFolderIdsKey = 'notebook_widget_selected_folder_ids';
   static const _widgetSelectionConfiguredKey = 'notebook_widget_selection_configured';
+
+  Future<List<String>> loadQuickNoteCustomTitles() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    return _decodeStringList(prefs.getString('quick_note_custom_titles'));
+  }
 
   Future<List<String>> loadWidgetSelectedNoteIds() async {
     final prefs = await SharedPreferences.getInstance();
