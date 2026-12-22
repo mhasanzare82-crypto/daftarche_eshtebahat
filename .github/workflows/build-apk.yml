@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feature/quick-note-title-selection-integration
+      - feature/widget-note-editor-toolbar
       - fix/editor-toolbar-color-alignment-slots
       - fix/editor-toolbar-unused-methods
   workflow_dispatch:
