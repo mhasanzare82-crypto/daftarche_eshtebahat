@@ -6,6 +6,7 @@ import '../models/note.dart';
 class StructureManagerPage extends StatefulWidget {
   final List<NoteFolder> folders;
   final List<Note> notes;
+  final Set<String> pinnedNoteIds;
   final Future<void> Function() onCreateFolder;
   final Future<void> Function(String? folderId) onCreateTopic;
   final Future<void> Function(Note note) onEditTopic;
@@ -22,6 +23,7 @@ class StructureManagerPage extends StatefulWidget {
     super.key,
     required this.folders,
     required this.notes,
+    this.pinnedNoteIds = const <String>{},
     required this.onCreateFolder,
     required this.onCreateTopic,
     required this.onEditTopic,
@@ -199,7 +201,8 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
     final allNotes = List<Note>.of(widget.notes)
       ..sort((a, b) => b.updated.compareTo(a.updated));
     final noTopic = widget.notes
-        .where((note) => note.folderId == null || note.title.trim().isEmpty)
+        .where((note) => !widget.pinnedNoteIds.contains(note.id) &&
+            (note.folderId == null || note.title.trim().isEmpty))
         .toList()
       ..sort((a, b) => b.updated.compareTo(a.updated));
     final folders = List<NoteFolder>.of(widget.folders)
