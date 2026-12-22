@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../models/trash_entry.dart';
 
-class TrashPage extends StatelessWidget {
+class TrashPage extends StatefulWidget {
   final List<TrashEntry> entries;
   final Future<void> Function(TrashEntry entry) onRestore;
   final Future<void> Function(TrashEntry entry) onDeleteForever;
@@ -15,8 +15,36 @@ class TrashPage extends StatelessWidget {
     required this.onEmptyTrash,
   });
 
+  @override
+  State<TrashPage> createState() => _TrashPageState();
+}
+
+class _TrashPageState extends State<TrashPage> {
+  late List<TrashEntry> _entries;
+
+  @override
+  void initState() {
+    super.initState();
+    _entries = List<TrashEntry>.of(widget.entries);
+  }
+
+  Future<void> _restore(TrashEntry entry) async {
+    await widget.onRestore(entry);
+    if (mounted) setState(() => _entries.removeWhere((item) => item.id == entry.id));
+  }
+
+  Future<void> _deleteForever(TrashEntry entry) async {
+    await widget.onDeleteForever(entry);
+    if (mounted) setState(() => _entries.removeWhere((item) => item.id == entry.id));
+  }
+
+  Future<void> _emptyTrash() async {
+    await widget.onEmptyTrash();
+    if (mounted) setState(_entries.clear);
+  }
+
   Future<void> _confirmEmpty(BuildContext context) async {
-    if (entries.isEmpty) return;
+    if (_entries.isEmpty) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -36,12 +64,12 @@ class TrashPage extends StatelessWidget {
         ],
       ),
     );
-    if (confirmed == true) await onEmptyTrash();
+    if (confirmed == true) await _emptyTrash();
   }
 
   @override
   Widget build(BuildContext context) {
-    final ordered = List<TrashEntry>.of(entries)
+    final ordered = List<TrashEntry>.of(_entries)
       ..sort((a, b) => b.deletedAt.compareTo(a.deletedAt));
     return Directionality(
       textDirection: TextDirection.rtl,
@@ -50,7 +78,7 @@ class TrashPage extends StatelessWidget {
           title: Text('سطل زباله (${entries.length})'),
           actions: [
             TextButton.icon(
-              onPressed: entries.isEmpty ? null : () => _confirmEmpty(context),
+              onPressed: _entries.isEmpty ? null : () => _confirmEmpty(context),
               icon: const Icon(Icons.delete_forever_outlined),
               label: const Text('تخلیه'),
             ),
@@ -91,8 +119,8 @@ class TrashPage extends StatelessWidget {
                       trailing: PopupMenuButton<String>(
                         tooltip: 'عملیات',
                         onSelected: (value) async {
-                          if (value == 'restore') await onRestore(entry);
-                          if (value == 'delete') await onDeleteForever(entry);
+                          if (value == 'restore') await _restore(entry);
+                          if (value == 'delete') await _deleteForever(entry);
                         },
                         itemBuilder: (_) => const [
                           PopupMenuItem(
