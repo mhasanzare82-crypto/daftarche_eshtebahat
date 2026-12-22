@@ -275,12 +275,21 @@ class WidgetNoteEditorActivity : Activity() {
             val note = target ?: throw IllegalStateException("نوشته دیگر وجود ندارد.")
             val text = editor.text.toString()
             val operations = JSONArray()
-            if (text.isNotEmpty()) operations.put(JSONObject().put("insert", text))
+            val images = imagePaths.distinct()
+            if (text.isNotEmpty()) {
+                val textEndsWithNewline = text.endsWith("\\n")
+                operations.put(JSONObject().put("insert", if (images.isNotEmpty() && !textEndsWithNewline) "$text\\n" else text))
+            }
             // Preserve existing image embeds and append newly selected images without
-            // discarding the note's original attachment paths.
-            imagePaths.distinct().forEach { path ->
-                operations.put(JSONObject().put("insert", JSONObject().put("image", path)))
-                operations.put(JSONObject().put("insert", "\n"))
+            // discarding the note's original attachment paths. Quill requires a final newline.
+            images.forEach { imagePath ->
+                operations.put(JSONObject().put("insert", JSONObject().put("image", imagePath)))
+                operations.put(JSONObject().put("insert", "\\n"))
+            }
+            if (operations.length() == 0) {
+                operations.put(JSONObject().put("insert", "\\n"))
+            } else if (images.isEmpty() && !text.endsWith("\\n")) {
+                operations.put(JSONObject().put("insert", "\\n"))
             }
             note.put("body", "__quill_note_v1__" + operations.toString())
             note.put("images", JSONArray(imagePaths.distinct()))
