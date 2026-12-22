@@ -1332,29 +1332,40 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   void _clearSelection() => setState(_selectedNoteIds.clear);
 
   Future<void> _deleteSelectedNotes() async {
-    final selected = _selectedNotes;
+    final selected = List<Note>.of(_selectedNotes);
     if (selected.isEmpty) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('حذف گروهی یادداشت‌ها'),
-        content: Text('آیا از حذف ${selected.length} یادداشت انتخاب‌شده مطمئن هستی؟'),
+        title: const Text('انتقال گروهی به سطل زباله'),
+        content: Text('${selected.length} یادداشت به همراه تصاویرشان به سطل زباله منتقل شوند؟'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('انصراف')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('حذف')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('انتقال')),
         ],
       ),
     );
     if (confirmed != true) return;
+    for (final note in selected) {
+      trashEntries.add(TrashEntry(
+        id: 'note-${note.id}-${DateTime.now().microsecondsSinceEpoch}',
+        deletedAt: DateTime.now(),
+        note: note,
+        pinnedNoteIds: pinnedNoteIds.contains(note.id) ? [note.id] : const [],
+      ));
+    }
+    await persistTrash();
     final ids = selected.map((note) => note.id).toSet();
     setState(() {
       notes.removeWhere((note) => ids.contains(note.id));
+      pinnedNoteIds.removeAll(ids);
       _selectedNoteIds.clear();
       if (featuredNote != null && ids.contains(featuredNote!.id)) {
-        _assignRandomFeaturedQuote(notes, excludeTitle: featuredNote?.title.trim());
+        _assignRandomFeaturedQuote(notes);
       }
     });
     await persist();
+    await persistPinnedNotes();
   }
 
   Future<void> _moveSelectedNotes() async {
