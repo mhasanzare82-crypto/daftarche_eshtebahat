@@ -4011,7 +4011,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
       ),
       IconButton(
         tooltip: 'ذخیره یادداشت',
-        onPressed: isEditing ? save : null,
+        onPressed: isEditing ? () => save(closeAfterSave: true) : null,
         icon: const Icon(Icons.save_outlined, color: Colors.black),
       ),
       IconButton(
@@ -4148,7 +4148,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> save() async {
+  Future<void> save({bool closeAfterSave = false}) async {
     _autoSaveTimer?.cancel();
     final note = _buildNote();
     if (note == null) {
@@ -4206,6 +4206,9 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
         duration: Duration(milliseconds: 500),
       ),
     );
+    if (closeAfterSave && mounted) {
+      Navigator.of(context).pop(note);
+    }
   }
 
   @override
@@ -4249,12 +4252,13 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
               if (draft != null) {
                 widget.onShowNoteMenu(
                   draft,
-                  isEditing ? save : null,
+                  isEditing ? () => save(closeAfterSave: true) : null,
                   isEditing ? null : _enableEditing,
                   (draft) async {
                     final moved = await widget.onMoveNote(draft);
                     if (moved != null && mounted) {
                       setState(() => folderId = moved.folderId);
+                      Navigator.of(context).pop(moved);
                     }
                     return moved;
                   },
