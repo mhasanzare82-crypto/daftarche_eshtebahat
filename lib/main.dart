@@ -2647,16 +2647,6 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
             child: Row(
               children: [
-                IconButton(
-                  tooltip: 'مدیریت موضوعات',
-                  onPressed: loading ? null : _openStructureManager,
-                  icon: const Icon(Icons.account_tree_outlined),
-                ),
-                IconButton(
-                  tooltip: 'مدیریت پوشه‌ها',
-                  onPressed: loading ? null : manageFolders,
-                  icon: const Icon(Icons.folder_special_outlined),
-                ),
                 const Spacer(),
                 const Text('انتخاب پوشه', style: TextStyle(fontWeight: FontWeight.w600)),
                 IconButton(
@@ -2770,6 +2760,16 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                 IconButton(tooltip: 'حذف گروهی', onPressed: _deleteSelectedNotes, icon: const Icon(Icons.delete_outline, color: Colors.red)),
               ]
             : [
+                IconButton(
+                  tooltip: 'مدیریت موضوعات',
+                  onPressed: loading ? null : _openStructureManager,
+                  icon: const Icon(Icons.account_tree_outlined),
+                ),
+                IconButton(
+                  tooltip: 'مدیریت پوشه‌ها',
+                  onPressed: loading ? null : manageFolders,
+                  icon: const Icon(Icons.folder_special_outlined),
+                ),
                 IconButton(
                   tooltip: isSearchExpanded ? 'بستن جستجو' : 'جستجو',
                   onPressed: () => setState(() {
