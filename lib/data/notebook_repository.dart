@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/note.dart';
+import '../models/trash_entry.dart';
 import '../widgets/home_widget_sync.dart';
 
 /// Single persistence boundary for notebook data.
@@ -9,6 +10,7 @@ class NotebookRepository {
   static const _notesKey = 'notebook_notes';
   static const _themesKey = 'notebook_themes';
   static const _foldersKey = 'notebook_folders';
+  static const _trashKey = 'notebook_trash_entries';
   static const _fontsKey = 'notebook_custom_fonts';
   static const _randomThemesKey = 'notebook_random_theme_names';
   static const _pinnedNotesKey = 'notebook_pinned_note_ids';
@@ -37,6 +39,15 @@ class NotebookRepository {
   Future<List<NoteFolder>> loadFolders() async {
     final prefs = await SharedPreferences.getInstance();
     return _decodeList(prefs.getString(_foldersKey), NoteFolder.fromJson);
+  }
+
+  Future<List<TrashEntry>> loadTrashEntries() async {
+    final prefs = await SharedPreferences.getInstance();
+    return _decodeList(prefs.getString(_trashKey), TrashEntry.fromJson);
+  }
+
+  Future<void> saveTrashEntries(List<TrashEntry> values) async {
+    await _save(_trashKey, values.map((entry) => entry.toJson()).toList());
   }
 
   Future<List<String>> loadPinnedNoteIds() async {
