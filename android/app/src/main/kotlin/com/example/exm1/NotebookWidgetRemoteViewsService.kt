@@ -20,6 +20,7 @@ private class QuoteRemoteViewsFactory(
     private val context: Context
 ) : RemoteViewsService.RemoteViewsFactory {
     private var rows: List<WidgetRow> = emptyList()
+    private var selectedNoteId: String? = null
 
     override fun onCreate() = loadContent()
 
