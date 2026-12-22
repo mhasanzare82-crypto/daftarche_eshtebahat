@@ -1781,13 +1781,32 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       await persistPinnedNotes();
     } else {
       final note = entry.note!;
-      if (note.folderId != null &&
-          !folders.any((folder) => folder.id == note.folderId)) {
+      final folderExists = note.folderId == null ||
+          folders.any((folder) => folder.id == note.folderId);
+      final parentFolderIsInTrash = note.folderId != null &&
+          trashEntries.any((item) =>
+              item.isFolder && item.folder!.id == note.folderId);
+      if (!folderExists && parentFolderIsInTrash) {
         throw StateError('ابتدا پوشه مربوط به این یادداشت را بازیابی کن.');
       }
+      final restoredNote = folderExists
+          ? note
+          : Note(
+              note.id,
+              note.title,
+              note.body,
+              note.updated,
+              List<String>.of(note.images),
+              note.themeColor,
+              note.themeTextColor,
+              note.themeFontFamily,
+              null,
+              List<String>.of(note.audios),
+              note.backgroundImagePath,
+            );
       final noteAlreadyRestored = notes.any((item) => item.id == note.id);
       setState(() {
-        if (!noteAlreadyRestored) notes.add(note);
+        if (!noteAlreadyRestored) notes.add(restoredNote);
         if (entry.pinnedNoteIds.contains(note.id)) {
           pinnedNoteIds.add(note.id);
         }
@@ -1800,7 +1819,16 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     await persistTrash();
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('مورد انتخاب‌شده بازیابی شد.')),
+        SnackBar(
+          content: Text(
+            entry.isFolder
+                ? 'پوشه و یادداشت‌های آن بازیابی شدند.'
+                : (entry.note!.folderId != null &&
+                        !folders.any((folder) => folder.id == entry.note!.folderId)
+                    ? 'یادداشت بازیابی شد و چون پوشه‌اش در دسترس نبود، به بدون موضوع منتقل شد.'
+                    : 'یادداشت بازیابی شد.'),
+          ),
+        ),
       );
     }
   }
