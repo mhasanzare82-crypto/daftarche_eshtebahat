@@ -42,7 +42,10 @@ void main() {
         'متن',
         DateTime.utc(2026, 12, 22),
         const ['/app/notebook_images/photo.png'],
-        folderId: 'folder-1',
+        0xFFEDE7F6,
+        0xFF24212A,
+        'sans-serif',
+        'folder-1',
       );
       final entry = TrashEntry(
         id: 'trash-folder-1',
