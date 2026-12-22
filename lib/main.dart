@@ -945,6 +945,142 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _openSettingsMenu() async {
+    String? selectedAction;
+    bool? nextThemeMode;
+    bool? nextCardMode;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, updateDialog) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: const Text('تنظیمات'),
+            contentPadding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+            content: SizedBox(
+              width: 310,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SwitchListTile.adaptive(
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                    title: const Text('تم تصادفی / تم انتخابی'),
+                    subtitle: Text(globalThemeApplied ? 'تم انتخابی' : 'تم تصادفی'),
+                    value: nextThemeMode ?? globalThemeApplied,
+                    onChanged: (value) {
+                      nextThemeMode = value;
+                      Navigator.pop(dialogContext);
+                    },
+                  ),
+                  SwitchListTile.adaptive(
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                    title: const Text('نمایش کامل کارت / نمایش خلاصه کارت'),
+                    subtitle: Text((nextCardMode ?? fullCardPreview) ? 'نمایش کامل کارت' : 'نمایش خلاصه کارت'),
+                    value: nextCardMode ?? fullCardPreview,
+                    onChanged: (value) {
+                      nextCardMode = value;
+                      Navigator.pop(dialogContext);
+                    },
+                  ),
+                  const Divider(height: 8),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.palette_outlined),
+                    title: const Text('مدیریت تم'),
+                    onTap: () {
+                      selectedAction = 'themes';
+                      Navigator.pop(dialogContext);
+                    },
+                  ),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.import_export_rounded),
+                    title: const Text('مدیریت ورود و خروج'),
+                    onTap: () {
+                      selectedAction = 'import_export';
+                      Navigator.pop(dialogContext);
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (nextThemeMode != null && nextThemeMode != globalThemeApplied) {
+      await _applyThemeToAllNotes(randomize: !nextThemeMode);
+    }
+    if (!mounted) return;
+    if (nextCardMode != null && nextCardMode != fullCardPreview) {
+      await _setFullCardPreview(nextCardMode);
+    }
+    if (!mounted) return;
+    if (selectedAction == 'themes') {
+      await manageThemes();
+    } else if (selectedAction == 'import_export') {
+      await _openImportExportMenu();
+    }
+  }
+
+  Future<void> _openImportExportMenu() async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const ListTile(
+                title: Text('مدیریت ورود و خروج', style: TextStyle(fontWeight: FontWeight.bold)),
+              ),
+              ListTile(
+                leading: const Icon(Icons.backup_outlined),
+                title: const Text('خروجی فایل پشتیبان'),
+                onTap: () => Navigator.pop(sheetContext, 'backup_export'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.settings_backup_restore),
+                title: const Text('ورود فایل پشتیبان'),
+                onTap: () => Navigator.pop(sheetContext, 'backup_import'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.file_download_outlined),
+                title: const Text('خروجی Word'),
+                onTap: () => Navigator.pop(sheetContext, 'word_export'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.file_open_outlined),
+                title: const Text('ورود Word'),
+                onTap: () => Navigator.pop(sheetContext, 'word_import'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    switch (action) {
+      case 'backup_export':
+        await createBackup();
+        break;
+      case 'backup_import':
+        await restoreBackup();
+        break;
+      case 'word_export':
+        await exportDocx(notes);
+        break;
+      case 'word_import':
+        await importDocx();
+        break;
+    }
+  }
+
   Future<void> manageThemes() async {
     final result=await Navigator.of(context).push<ThemeManagerResult>(
       MaterialPageRoute(
@@ -2168,7 +2304,26 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       return pinOrder!=0?pinOrder:a.name.compareTo(b.name);
     });
     return Directionality(textDirection:TextDirection.rtl,child:Scaffold(
-      appBar:AppBar(title:_selectionMode ? Text('${_selectedNoteIds.length} یادداشت انتخاب‌شده',style:const TextStyle(fontWeight:FontWeight.bold)) : null,leading:_selectionMode?IconButton(tooltip:'لغو انتخاب',onPressed:_clearSelection,icon:const Icon(Icons.close)):null,actions:_selectionMode?[IconButton(tooltip:'انتخاب همه',onPressed:_selectAllVisibleNotes,icon:const Icon(Icons.select_all)),IconButton(tooltip:'تغییر تم گروهی',onPressed:_changeSelectedNotesTheme,icon:const Icon(Icons.palette_outlined)),IconButton(tooltip:'انتقال گروهی',onPressed:_moveSelectedNotes,icon:const Icon(Icons.drive_file_move_outline)),IconButton(tooltip:'خروجی گروهی DOCX',onPressed:_exportSelectedNotes,icon:const Icon(Icons.archive_outlined)),IconButton(tooltip:'حذف گروهی',onPressed:_deleteSelectedNotes,icon:const Icon(Icons.delete_outline,color:Colors.red))]:[PopupMenuButton<String>(tooltip:'گزینه‌های بیشتر',onSelected:(value){if(value=='widget_settings')_openWidgetSettings();if(value=='theme_random')_applyThemeToAllNotes(randomize:true);if(value=='theme_manage')manageThemes();if(value=='page_display_settings')managePageDisplaySettings();if(value=='import')importDocx();if(value=='export')exportDocx(notes);if(value=='backup')createBackup();if(value=='restore')restoreBackup();if(value=='preview_full')_setFullCardPreview(true);if(value=='preview_summary')_setFullCardPreview(false);},itemBuilder:(context)=>[PopupMenuItem(value:'preview_full',child:ListTile(leading:Icon(Icons.view_agenda_outlined),title:Text('نمایش کامل کارت'))),PopupMenuItem(value:'preview_summary',child:ListTile(leading:Icon(Icons.view_stream_outlined),title:Text('نمایش خلاصه کارت'))),PopupMenuDivider(),PopupMenuItem<String>(value:'theme_manage',child:ListTile(leading:Icon(Icons.palette_outlined),title:Text('مدیریت تم'))),PopupMenuItem<String>(value:'widget_settings',child:ListTile(leading:Icon(Icons.widgets_outlined),title:Text('تنظیمات ویجت'))),PopupMenuItem<String>(value:'page_display_settings',child:ListTile(leading:Icon(Icons.auto_stories_outlined),title:Text('تنظیمات صفحه'))),PopupMenuItem(value:'theme_random',child:ListTile(leading:Icon(Icons.shuffle_rounded),title:Text('تم تصادفی برای همه نوشته‌ها'))),PopupMenuItem<String>(value:'theme_choose',onTap:(){WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _applyThemeToAllNotes(randomize:false); });},child:ListTile(leading:Icon(Icons.palette_outlined),title:Text('انتخاب یک تم برای همه نوشته‌ها'))),PopupMenuDivider(),PopupMenuItem(value:'import',child:ListTile(leading:Icon(Icons.file_open),title:Text('ورود گروهی DOCX'))),PopupMenuItem(value:'export',child:ListTile(leading:Icon(Icons.file_download),title:Text('خروجی گروهی DOCX'))),PopupMenuDivider(),PopupMenuItem(value:'backup',child:ListTile(leading:Icon(Icons.backup_outlined),title:Text('ساخت فایل پشتیبان'))),PopupMenuItem(value:'restore',child:ListTile(leading:Icon(Icons.settings_backup_restore),title:Text('بازیابی فایل پشتیبان')))])]),
+      appBar: AppBar(
+        title: _selectionMode
+            ? Text('${_selectedNoteIds.length} یادداشت انتخاب‌شده', style: const TextStyle(fontWeight: FontWeight.bold))
+            : null,
+        leading: _selectionMode
+            ? IconButton(tooltip: 'لغو انتخاب', onPressed: _clearSelection, icon: const Icon(Icons.close))
+            : null,
+        actions: _selectionMode
+            ? [
+                IconButton(tooltip: 'انتخاب همه', onPressed: _selectAllVisibleNotes, icon: const Icon(Icons.select_all)),
+                IconButton(tooltip: 'تغییر تم گروهی', onPressed: _changeSelectedNotesTheme, icon: const Icon(Icons.palette_outlined)),
+                IconButton(tooltip: 'انتقال گروهی', onPressed: _moveSelectedNotes, icon: const Icon(Icons.drive_file_move_outline)),
+                IconButton(tooltip: 'خروجی گروهی DOCX', onPressed: _exportSelectedNotes, icon: const Icon(Icons.archive_outlined)),
+                IconButton(tooltip: 'حذف گروهی', onPressed: _deleteSelectedNotes, icon: const Icon(Icons.delete_outline, color: Colors.red)),
+              ]
+            : [
+                IconButton(tooltip: 'تنظیمات ویجت', onPressed: _openWidgetSettings, icon: const Icon(Icons.widgets_outlined)),
+                IconButton(tooltip: 'تنظیمات', onPressed: _openSettingsMenu, icon: const Icon(Icons.settings_outlined)),
+              ],
+      ),
       // In this RTL page, startFloat anchors the action group to the
       // physical right edge. The first child is therefore the rightmost one.
       floatingActionButtonLocation: FloatingActionButtonLocation.startFloat,
