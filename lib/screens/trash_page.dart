@@ -34,6 +34,24 @@ class _TrashPageState extends State<TrashPage> {
   }
 
   Future<void> _deleteForever(TrashEntry entry) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('حذف دائمی؟'),
+        content: const Text('این مورد و تصاویرش برای همیشه حذف می‌شوند.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('انصراف'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('حذف دائمی'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
     await widget.onDeleteForever(entry);
     if (mounted) setState(() => _entries.removeWhere((item) => item.id == entry.id));
   }
