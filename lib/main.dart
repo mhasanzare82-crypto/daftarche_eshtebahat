@@ -1711,13 +1711,27 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     return paths;
   }
 
+  String _normalizeLocalImagePath(String path) {
+    if (!path.startsWith('file://')) return path;
+    try {
+      return Uri.parse(path).toFilePath();
+    } catch (_) {
+      return path;
+    }
+  }
+
   Future<void> _deleteNoteImageFiles(
     Iterable<Note> source, {
     Set<String> protectedPaths = const <String>{},
   }) async {
     final documents = await getApplicationDocumentsDirectory();
     final ownedPrefix = '${documents.path}${Platform.pathSeparator}';
-    final paths = source.expand(_noteImagePaths).toSet()..removeAll(protectedPaths);
+    final protected = protectedPaths.map(_normalizeLocalImagePath).toSet();
+    final paths = source
+        .expand(_noteImagePaths)
+        .map(_normalizeLocalImagePath)
+        .toSet()
+      ..removeAll(protected);
     for (final path in paths) {
       if (!path.startsWith(ownedPrefix)) continue;
       final file = File(path);
