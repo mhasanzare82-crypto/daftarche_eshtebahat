@@ -975,7 +975,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         child: AlertDialog(
           title: const Text('انتقال پوشه به سطل زباله'),
           content: Text(
-            'پوشه «${folder.name}» به همراه ${dependentNotes} یادداشت و تصاویرشان به سطل زباله منتقل می‌شود و قابل بازیابی خواهد بود.',
+            'پوشه «${folder.name}» به همراه $dependentNotes یادداشت و تصاویرشان به سطل زباله منتقل می‌شود و قابل بازیابی خواهد بود.',
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('انصراف')),
@@ -1090,11 +1090,11 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
     );
     if (!mounted) return;
     if (nextThemeMode != null && nextThemeMode != globalThemeApplied) {
-      await _applyThemeToAllNotes(randomize: !nextThemeMode);
+      await _applyThemeToAllNotes(randomize: nextThemeMode == false);
     }
     if (!mounted) return;
     if (nextCardMode != null && nextCardMode != fullCardPreview) {
-      await _setFullCardPreview(nextCardMode);
+      await _setFullCardPreview(nextCardMode == true);
     }
     if (!mounted) return;
     if (selectedAction == 'themes') {
@@ -1245,13 +1245,6 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(message)));
     }
   }
-  Note? _randomNote(List<Note> source, {String? excludeId}) {
-    if (source.isEmpty) return null;
-    final candidates = excludeId == null ? source : source.where((note) => note.id != excludeId).toList();
-    final pool = candidates.isEmpty ? source : candidates;
-    return pool[Random().nextInt(pool.length)];
-  }
-
   List<Note> get filtered {
     final q=search.text.trim().toLowerCase();
     final list=notes.where((n) =>
@@ -4790,28 +4783,29 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
             onPressed: () {
               final draft = _buildNote();
               if (draft != null) {
+                final navigator = Navigator.of(menuAnchorContext);
                 widget.onShowNoteMenu(
                   draft,
                   isEditing ? () => save(closeAfterSave: true) : null,
                   isEditing ? null : _enableEditing,
                   (draft) async {
                     final moved = await widget.onMoveNote(draft);
-                    if (moved != null && mounted) {
+                    if (moved != null && mounted && navigator.mounted) {
                       setState(() => folderId = moved.folderId);
-                      Navigator.of(context).pop(moved);
+                      navigator.pop(moved);
                     }
                     return moved;
                   },
                   (draft) async {
                     final deleted = await widget.onDeleteNote(draft);
-                    if (!mounted) return deleted;
+                    if (!mounted || !navigator.mounted) return deleted;
                     if (deleted) {
                       _autoSaveTimer?.cancel();
                       setState(() {
                         isEditing = false;
                         controller.readOnly = true;
                       });
-                      Navigator.pop(context);
+                      navigator.pop();
                     }
                     return deleted;
                   },
