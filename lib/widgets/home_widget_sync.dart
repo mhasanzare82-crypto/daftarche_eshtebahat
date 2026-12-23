@@ -7,6 +7,17 @@ class HomeWidgetSync {
     'com.mhasanzare82.daftarcheeshtebahat/widget',
   );
 
+  static Future<String?> consumePendingSmartQuoteNoteId() async {
+    try {
+      return await _channel.invokeMethod<String>('consumePendingSmartQuoteNoteId');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException catch (error) {
+      debugPrint('Smart quote navigation failed: ${error.message}');
+      return null;
+    }
+  }
+
   static Future<void> refresh() async {
     try {
       await _channel.invokeMethod<void>('refreshWidget');
