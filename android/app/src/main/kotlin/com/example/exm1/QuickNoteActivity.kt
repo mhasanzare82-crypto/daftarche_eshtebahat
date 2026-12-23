@@ -100,6 +100,7 @@ class QuickNoteActivity : Activity() {
             return
         }
         try {
+            synchronized(NotebookStorage.lock) {
             val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
             val key = "flutter.notebook_notes"
             val stored = prefs.getString(key, null)
@@ -218,6 +219,7 @@ class QuickNoteActivity : Activity() {
             Toast.makeText(this, "یادداشت با موفقیت ذخیره شد", Toast.LENGTH_SHORT).show()
             editor.setText("")
             finish()
+            }
         } catch (error: Exception) {
             val detail = error.message?.takeIf { it.isNotBlank() } ?: "خطای ناشناخته"
             Toast.makeText(this, "ذخیره یادداشت انجام نشد: $detail", Toast.LENGTH_LONG).show()
@@ -358,6 +360,7 @@ class QuickNoteActivity : Activity() {
                     return@setOnClickListener
                 }
                 try {
+                    synchronized(NotebookStorage.lock) {
                     val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
                     val key = "flutter.quick_note_custom_titles"
                     val stored = prefs.getString(key, null)
@@ -370,6 +373,7 @@ class QuickNoteActivity : Activity() {
                     titleSelector.text = "عنوان: $newTitle"
                     Toast.makeText(this, "عنوان جدید ثبت و انتخاب شد.", Toast.LENGTH_SHORT).show()
                     dialog.dismiss()
+                    }
                 } catch (error: Exception) {
                     Toast.makeText(
                         this,
