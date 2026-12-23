@@ -154,7 +154,7 @@ class QuickNoteActivity : Activity() {
                         normalizeDuplicateText(targetTitle)) index else null
                 }
                 if (matchingNotes.size > 1) {
-                    Toast.makeText(this, "چند نوشته با این عنوان وجود دارد؛ برای جلوگیری از تغییر نوشته اشتباه، ذخیره انجام نشد.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "چند نوشته با این عنوان وجود دارد؛ برای جلوگیری از تغییر نوشته ترید، ذخیره انجام نشد.", Toast.LENGTH_LONG).show()
                     onFinished()
                     return
                 }
