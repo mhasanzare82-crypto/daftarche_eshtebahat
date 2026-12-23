@@ -388,29 +388,14 @@ class NotebookRepository {
   }
 
   Future<void> saveNotes(List<Note> values) async {
-    // Quick Note writes directly from its native Android Activity. If Flutter
-    // was already running in the background, its in-memory list can be stale.
-    // Merge the latest native widget entry before writing the full notebook so
-    // a later Flutter save cannot silently overwrite text just captured there.
+    // Every complete-note write is serialized with native Quick Note writes.
+    // Android merges newer widget changes before committing the snapshot.
     final prefs = await SharedPreferences.getInstance();
-    final storedNotes = _decodeList(prefs.getString(_notesKey), Note.fromJson);
-    final quickNotes = storedNotes
-        .where((note) => note.id == _quickWidgetNoteId)
-        .toList();
-    final latestQuickNote = quickNotes.isEmpty ? null : quickNotes.first;
-    final notesToSave = List<Note>.of(values);
-    if (latestQuickNote != null) {
-      final currentIndex = notesToSave.indexWhere(
-        (note) => note.id == _quickWidgetNoteId,
-      );
-      if (currentIndex == -1) {
-        notesToSave.add(latestQuickNote);
-      } else if (latestQuickNote.updated.isAfter(notesToSave[currentIndex].updated)) {
-        notesToSave[currentIndex] = latestQuickNote;
-      }
-    }
-    await _save(_notesKey, notesToSave.map((e) => e.toJson()).toList());
-    await HomeWidgetSync.refresh();
+    final payload = jsonEncode(values.map((note) => note.toJson()).toList());
+    await HomeWidgetSync.saveNotebookNotes(payload);
+    // The native writer bypasses the plugin cache; reload before subsequent
+    // repository reads so Flutter observes the canonical committed snapshot.
+    await prefs.reload();
   }
 
   Future<void> saveThemes(List<NoteTheme> values) => _save(_themesKey, values.map((e) => e.toJson()).toList());
