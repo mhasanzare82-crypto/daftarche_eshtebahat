@@ -399,6 +399,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   final textColorPalette=<int>[];
   bool showPinnedOnly=false;
   bool fullCardPreview = false;
+  double noteCardBackgroundOpacity = 100.0;
   String pageDisplayMode = 'scroll';
   bool showSmartQuoteCard = true;
   bool previousTitlePickerEnabled = true;
@@ -569,6 +570,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       final loadedAppTheme = await repository.loadAppTheme();
       final loadedBackgroundImagePath = await repository.loadAppBackgroundImagePath();
       final loadedBackgroundImageOpacity = await repository.loadAppBackgroundImageOpacity();
+      final loadedNoteCardBackgroundOpacity = await repository.loadEditorBackgroundOpacity();
       final loadedFullCardPreview = await repository.loadFullCardPreview();
       final loadedPageDisplayMode = await repository.loadPageDisplayMode();
       final loadedSmartQuoteCardEnabled = await repository.loadSmartQuoteCardEnabled();
@@ -585,6 +587,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       pinnedNoteIds.addAll(loadedPinnedNoteIds);
       pinnedFolderIds.addAll(loadedPinnedFolderIds);
       fullCardPreview = loadedFullCardPreview;
+      noteCardBackgroundOpacity = loadedNoteCardBackgroundOpacity.clamp(0.0, 100.0).toDouble();
       pageDisplayMode = loadedPageDisplayMode;
       showSmartQuoteCard = loadedSmartQuoteCardEnabled;
       previousTitlePickerEnabled = loadedPreviousTitlePickerEnabled;
@@ -612,9 +615,28 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       if (!globalThemeApplied) _randomizeNoteBackgrounds();
       if (mounted) setState(() => loading = false);
       await persistThemes();
+      await _openPendingSmartQuoteNote();
     } catch (error, stackTrace) {
       debugPrint('Notebook load failed: $error\\n$stackTrace');
       if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> _openPendingSmartQuoteNote() async {
+    final noteId = await HomeWidgetSync.consumePendingSmartQuoteNoteId();
+    if (!mounted || noteId == null || noteId.isEmpty) return;
+    Note? target;
+    for (final note in notes) {
+      if (note.id == noteId) {
+        target = note;
+        break;
+      }
+    }
+    if (target != null) {
+      final selectedNote = target;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) edit(note: selectedNote);
+      });
     }
   }
 
@@ -2965,8 +2987,10 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                           image: FileImage(File(n.backgroundImagePath!)),
                           fit: BoxFit.cover,
                           colorFilter: ColorFilter.mode(
-                            Colors.black.withValues(alpha: .12),
-                            BlendMode.darken,
+                            Colors.white.withValues(
+                              alpha: (noteCardBackgroundOpacity / 100).clamp(0.0, 1.0).toDouble(),
+                            ),
+                            BlendMode.modulate,
                           ),
                         )
                       : null,

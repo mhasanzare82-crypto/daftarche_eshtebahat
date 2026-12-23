@@ -89,6 +89,17 @@ class NotebookWidgetProvider : AppWidgetProvider() {
                 data = android.net.Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
             }
             views.setRemoteAdapter(R.id.widget_quote_list, adapterIntent)
+            views.setPendingIntentTemplate(
+                R.id.widget_quote_list,
+                PendingIntent.getActivity(
+                    context,
+                    71004,
+                    Intent(context, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                )
+            )
             views.setEmptyView(R.id.widget_quote_list, R.id.widget_quote_empty)
             views.setOnClickPendingIntent(
                 R.id.widget_topic_button,
