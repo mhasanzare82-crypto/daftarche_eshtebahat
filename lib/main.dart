@@ -345,7 +345,7 @@ class NotebookApp extends StatelessWidget {
     builder: (context, interfaceFont, _) => ValueListenableBuilder<String>(
       valueListenable: appThemeName,
       builder: (context, selectedTheme, _) => MaterialApp(
-    debugShowCheckedModeBanner: false, title: 'دفترچه اشتباهات',
+    debugShowCheckedModeBanner: false, title: 'دفترچه ترید',
     theme: _buildAppTheme(selectedTheme, interfaceFont),
     localizationsDelegates: [...GlobalMaterialLocalizations.delegates, quill.FlutterQuillLocalizations.delegate],
     supportedLocales: const [Locale('fa'), Locale('en')],
@@ -3977,7 +3977,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
         .toList();
     if (matchingNotes.length > 1) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('چند یادداشت با این عنوان وجود دارد؛ برای جلوگیری از تغییر یادداشت اشتباه، ذخیره انجام نشد.')),
+        const SnackBar(content: Text('چند یادداشت با این عنوان وجود دارد؛ برای جلوگیری از تغییر یادداشت ترید، ذخیره انجام نشد.')),
       );
       return;
     }
