@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// Refreshes the two remaining Android home-screen widgets.
+/// Bridge for Android home-screen widgets and the single notebook write path.
 class HomeWidgetSync {
   static const MethodChannel _channel = MethodChannel(
     'com.mhasanzare82.daftarcheeshtebahat/widget',
@@ -17,6 +17,25 @@ class HomeWidgetSync {
         'Home widget refresh failed: ${error.code}: ${error.message}',
       );
       debugPrintStack(stackTrace: stackTrace);
+    }
+  }
+
+  /// Saves the complete Flutter snapshot through the same synchronized
+  /// Android storage boundary used by the Quick Note activity.
+  static Future<void> saveNotebookNotes(String notesJson) async {
+    try {
+      await _channel.invokeMethod<void>(
+        'saveNotebookNotes',
+        <String, Object>{'notes': notesJson},
+      );
+    } on PlatformException catch (error) {
+      throw StateError(
+        'Notebook save failed (${error.code}): ${error.message ?? 'unknown error'}',
+      );
+    } on MissingPluginException {
+      throw StateError(
+        'Notebook storage bridge is unavailable; notes were not written.',
+      );
     }
   }
 }
