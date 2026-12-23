@@ -60,15 +60,20 @@ object NotebookStorage {
     private fun timestamp(note: JSONObject): Long {
         val value = note.optString("updated")
         val patterns = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSSSSSX",
             "yyyy-MM-dd'T'HH:mm:ss.SSSX",
             "yyyy-MM-dd'T'HH:mm:ssX",
-            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
-            "yyyy-MM-dd'T'HH:mm:ss'Z'"
+            "yyyy-MM-dd'T'HH:mm:ss.SSSSSS",
+            "yyyy-MM-dd'T'HH:mm:ss.SSS",
+            "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"
         )
         for (pattern in patterns) {
             try {
                 val parser = java.text.SimpleDateFormat(pattern, java.util.Locale.US).apply {
-                    timeZone = java.util.TimeZone.getTimeZone("UTC")
+                    if (pattern.endsWith("'Z'")) {
+                        timeZone = java.util.TimeZone.getTimeZone("UTC")
+                    }
                     isLenient = false
                 }
                 val parsed = parser.parse(value)
