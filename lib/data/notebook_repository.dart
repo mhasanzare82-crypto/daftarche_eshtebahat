@@ -21,7 +21,6 @@ class NotebookRepository {
   static const _appBackgroundImagePathKey = 'notebook_app_background_image_path';
   static const _appBackgroundImageOpacityKey = 'notebook_app_background_image_opacity';
   static const _globalThemeAppliedKey = 'notebook_global_theme_applied';
-  static const _quickWidgetNoteId = 'quick_note_widget_entries';
 
   Future<List<Note>> loadNotes() async {
     final prefs = await SharedPreferences.getInstance();
