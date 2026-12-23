@@ -7,6 +7,14 @@ import io.flutter.plugin.common.MethodChannel
 import org.json.JSONArray
 
 class MainActivity : FlutterActivity() {
+    companion object {
+        const val EXTRA_SMART_QUOTE_NOTE_ID = "smart_quote_note_id"
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(
@@ -14,6 +22,11 @@ class MainActivity : FlutterActivity() {
             "com.mhasanzare82.daftarcheeshtebahat/widget"
         ).setMethodCallHandler { call, result ->
             when (call.method) {
+                "consumePendingSmartQuoteNoteId" -> {
+                    val noteId = intent?.getStringExtra(EXTRA_SMART_QUOTE_NOTE_ID)
+                    intent?.removeExtra(EXTRA_SMART_QUOTE_NOTE_ID)
+                    result.success(noteId)
+                }
                 "refreshWidget" -> {
                     NotebookWidgetProvider.refreshAll(applicationContext)
                     QuickNoteWidgetProvider.refreshAll(applicationContext)
