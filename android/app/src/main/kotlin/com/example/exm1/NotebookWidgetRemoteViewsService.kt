@@ -14,7 +14,7 @@ class NotebookWidgetRemoteViewsService : RemoteViewsService() {
         QuoteRemoteViewsFactory(applicationContext)
 }
 
-private data class WidgetRow(val type: String, val value: String)
+private data class WidgetRow(val type: String, val value: String, val noteId: String)
 
 private class QuoteRemoteViewsFactory(
     private val context: Context
@@ -27,26 +27,27 @@ private class QuoteRemoteViewsFactory(
 
     private fun loadContent() {
         val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+        val selectedNoteId = prefs.getString("smart_quote_widget_note_id", null).orEmpty()
         val rawContent = prefs.getString("smart_quote_widget_content", null)
         rows = if (!rawContent.isNullOrBlank()) {
-            parseContent(rawContent)
+            parseContent(rawContent, selectedNoteId)
         } else {
-            splitText(prefs.getString("smart_quote_widget_text", null).orEmpty())
+            splitText(prefs.getString("smart_quote_widget_text", null).orEmpty(), selectedNoteId)
         }
-        if (rows.isEmpty()) rows = listOf(WidgetRow("text", "متنی برای نمایش وجود ندارد."))
+        if (rows.isEmpty()) rows = listOf(WidgetRow("text", "متنی برای نمایش وجود ندارد.", ""))
     }
 
-    private fun parseContent(raw: String): List<WidgetRow> {
+    private fun parseContent(raw: String, noteId: String): List<WidgetRow> {
         return try {
             val content = JSONArray(raw)
             val result = mutableListOf<WidgetRow>()
             for (index in 0 until content.length()) {
                 val item = content.optJSONObject(index) ?: continue
                 when (item.optString("type")) {
-                    "text" -> result.addAll(splitText(item.optString("text")))
+                    "text" -> result.addAll(splitText(item.optString("text"), noteId))
                     "image" -> {
                         val path = item.optString("path")
-                        if (path.isNotBlank() && File(path).isFile) result.add(WidgetRow("image", path))
+                        if (path.isNotBlank() && File(path).isFile) result.add(WidgetRow("image", path, noteId))
                     }
                 }
             }
@@ -56,7 +57,7 @@ private class QuoteRemoteViewsFactory(
         }
     }
 
-    private fun splitText(text: String): List<WidgetRow> {
+    private fun splitText(text: String, noteId: String): List<WidgetRow> {
         if (text.isBlank()) return emptyList()
         val result = mutableListOf<WidgetRow>()
         val paragraph = StringBuilder()
@@ -64,7 +65,7 @@ private class QuoteRemoteViewsFactory(
 
         fun flush() {
             val value = paragraph.toString().trim()
-            if (value.isNotEmpty()) result.add(WidgetRow("text", value))
+            if (value.isNotEmpty()) result.add(WidgetRow("text", value, noteId))
             paragraph.clear()
         }
 
@@ -80,7 +81,7 @@ private class QuoteRemoteViewsFactory(
                 val part = remaining.substring(0, cut).trim()
                 if (part.isNotEmpty()) {
                     if (paragraph.isNotEmpty()) flush()
-                    result.add(WidgetRow("text", part))
+                    result.add(WidgetRow("text", part, noteId))
                 }
                 remaining = remaining.substring(cut).trim()
             }
@@ -98,6 +99,14 @@ private class QuoteRemoteViewsFactory(
         if (position !in rows.indices) return null
         val row = rows[position]
         return RemoteViews(context.packageName, R.layout.widget_quote_text_row).apply {
+            setOnClickFillInIntent(
+                R.id.widget_quote_row_text,
+                android.content.Intent().putExtra(MainActivity.EXTRA_SMART_QUOTE_NOTE_ID, row.noteId)
+            )
+            setOnClickFillInIntent(
+                R.id.widget_quote_row_image,
+                android.content.Intent().putExtra(MainActivity.EXTRA_SMART_QUOTE_NOTE_ID, row.noteId)
+            )
             if (row.type == "image") {
                 setViewVisibility(R.id.widget_quote_row_text, android.view.View.GONE)
                 setViewVisibility(R.id.widget_quote_row_image, android.view.View.VISIBLE)
