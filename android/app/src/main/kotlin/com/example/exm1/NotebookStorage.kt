@@ -59,30 +59,39 @@ object NotebookStorage {
 
     private fun timestamp(note: JSONObject): Long {
         val value = note.optString("updated")
-        val patterns = listOf(
-            "yyyy-MM-dd'T'HH:mm:ss.SSSSSSX",
-            "yyyy-MM-dd'T'HH:mm:ss.SSSX",
-            "yyyy-MM-dd'T'HH:mm:ssX",
-            "yyyy-MM-dd'T'HH:mm:ss.SSSSSS",
-            "yyyy-MM-dd'T'HH:mm:ss.SSS",
-            "yyyy-MM-dd'T'HH:mm:ss'Z'",
-            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"
-        )
-        for (pattern in patterns) {
-            try {
-                val parser = java.text.SimpleDateFormat(pattern, java.util.Locale.US).apply {
-                    if (pattern.endsWith("'Z'")) {
-                        timeZone = java.util.TimeZone.getTimeZone("UTC")
-                    }
-                    isLenient = false
-                }
-                val parsed = parser.parse(value)
-                if (parsed != null) return parsed.time
-            } catch (_: Exception) {
-                // Try the next ISO-8601 precision variant.
-            }
+        val match = Regex(
+            """^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2})(?:\\.(\\d+))?(Z|[+-]\\d{2}:\\d{2})?$"""
+        ).matchEntire(value) ?: return 0L
+
+        val datePart = match.groupValues[1]
+        val fraction = match.groupValues[2]
+        val zone = match.groupValues[3]
+        val parser = when {
+            zone == "Z" -> java.text.SimpleDateFormat(
+                "yyyy-MM-dd'T'HH:mm:ss",
+                java.util.Locale.US
+            ).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+            zone.isNotEmpty() -> java.text.SimpleDateFormat(
+                "yyyy-MM-dd'T'HH:mm:ssXXX",
+                java.util.Locale.US
+            )
+            else -> java.text.SimpleDateFormat(
+                "yyyy-MM-dd'T'HH:mm:ss",
+                java.util.Locale.US
+            )
+        }.apply { isLenient = false }
+
+        return try {
+            val base = parser.parse(if (zone.isNotEmpty() && zone != "Z") {
+                datePart + zone
+            } else {
+                datePart
+            })?.time ?: return 0L
+            val milliseconds = fraction.padEnd(3, '0').take(3).toLongOrNull() ?: 0L
+            base + milliseconds
+        } catch (_: Exception) {
+            0L
         }
-        return 0L
     }
 
     private fun isQuickNoteCreatedByWidget(id: String): Boolean =
