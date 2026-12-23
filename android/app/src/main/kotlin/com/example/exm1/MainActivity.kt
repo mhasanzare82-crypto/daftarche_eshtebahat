@@ -28,8 +28,10 @@ class MainActivity : FlutterActivity() {
                             // Validate the payload before entering the storage boundary.
                             JSONArray(notesJson)
                             NotebookStorage.saveFlutterSnapshot(applicationContext, notesJson)
-                            NotebookWidgetProvider.refreshAll(applicationContext)
-                            QuickNoteWidgetProvider.refreshAll(applicationContext)
+                            // A refresh failure must not turn a committed save into a
+                            // reported persistence failure.
+                            try { NotebookWidgetProvider.refreshAll(applicationContext) } catch (_: Exception) {}
+                            try { QuickNoteWidgetProvider.refreshAll(applicationContext) } catch (_: Exception) {}
                             result.success(null)
                         } catch (error: Exception) {
                             result.error(
