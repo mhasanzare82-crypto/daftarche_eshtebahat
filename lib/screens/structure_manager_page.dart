@@ -212,7 +212,7 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('مدیریت ساختار دفترچه'),
+          title: const Text('مدیریت ساختار دفترچه ترید'),
           actions: [
             IconButton(
               tooltip: 'ایجاد پوشه',
