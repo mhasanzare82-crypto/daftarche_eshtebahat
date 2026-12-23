@@ -29,9 +29,8 @@ class HomeWidgetSync {
         <String, Object>{'notes': notesJson},
       );
     } on PlatformException catch (error) {
-      throw StateError(
-        'Notebook save failed (${error.code}): ${error.message ?? 'unknown error'}',
-      );
+      final detail = error.message ?? 'unknown error';
+      throw StateError('Notebook save failed (${error.code}): $detail');
     } on MissingPluginException {
       throw StateError(
         'Notebook storage bridge is unavailable; notes were not written.',
