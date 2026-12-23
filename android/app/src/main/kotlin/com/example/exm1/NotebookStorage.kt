@@ -33,12 +33,10 @@ object NotebookStorage {
                 merged.put(note)
             }
 
-            val storedIds = mutableSetOf<String>()
             for (index in 0 until stored.length()) {
                 val current = stored.optJSONObject(index) ?: continue
                 val id = current.optString("id")
                 if (id.isBlank()) continue
-                storedIds.add(id)
 
                 val incomingIndex = incomingIndexes[id]
                 if (incomingIndex != null) {
@@ -61,11 +59,25 @@ object NotebookStorage {
 
     private fun timestamp(note: JSONObject): Long {
         val value = note.optString("updated")
-        return try {
-            java.time.Instant.parse(value).toEpochMilli()
-        } catch (_: Exception) {
-            0L
+        val patterns = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSSX",
+            "yyyy-MM-dd'T'HH:mm:ssX",
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss'Z'"
+        )
+        for (pattern in patterns) {
+            try {
+                val parser = java.text.SimpleDateFormat(pattern, java.util.Locale.US).apply {
+                    timeZone = java.util.TimeZone.getTimeZone("UTC")
+                    isLenient = false
+                }
+                val parsed = parser.parse(value)
+                if (parsed != null) return parsed.time
+            } catch (_: Exception) {
+                // Try the next ISO-8601 precision variant.
+            }
         }
+        return 0L
     }
 
     private fun isQuickNoteCreatedByWidget(id: String): Boolean =
