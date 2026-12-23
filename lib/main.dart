@@ -625,10 +625,17 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   Future<void> _openPendingSmartQuoteNote() async {
     final noteId = await HomeWidgetSync.consumePendingSmartQuoteNoteId();
     if (!mounted || noteId == null || noteId.isEmpty) return;
-    final target = notes.where((note) => note.id == noteId).firstOrNull;
+    Note? target;
+    for (final note in notes) {
+      if (note.id == noteId) {
+        target = note;
+        break;
+      }
+    }
     if (target != null) {
+      final selectedNote = target;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) edit(note: target);
+        if (mounted) edit(note: selectedNote);
       });
     }
   }
