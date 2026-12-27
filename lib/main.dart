@@ -13,7 +13,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_quill/flutter_quill.dart' as quill;
 import 'package:dart_quill_delta/dart_quill_delta.dart' as delta;
 import 'package:flutter_quill_extensions/flutter_quill_extensions.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
@@ -5162,75 +5161,353 @@ class HorizontalRuleEmbedBuilder extends quill.EmbedBuilder {
   String toPlainText(quill.Embed node) => '\n';
 }
 
-class Stroke{final List<Offset> points;final Color color;final double width;const Stroke(this.points,this.color,this.width);}
-class DrawingPage extends StatefulWidget{
+class Stroke {
+  final List<Offset> points;
+  final Color color;
+  final double width;
+
+  const Stroke(this.points, this.color, this.width);
+}
+
+class DrawingPage extends StatefulWidget {
   final String imagePath;
-  const DrawingPage({super.key,required this.imagePath});
+
+  const DrawingPage({super.key, required this.imagePath});
+
   @override
-  State<DrawingPage> createState()=>_DrawingPageState();
+  State<DrawingPage> createState() => _DrawingPageState();
 }
-class _DrawingPageState extends State<DrawingPage>{
-  final boundaryKey=GlobalKey();
-  final strokes=<Stroke>[];
-  List<Offset> active=[];
-  Color color=Colors.red;
-  double width=5;
-  Future<void> save()async{
-    try{
-      final boundary=boundaryKey.currentContext!.findRenderObject() as RenderRepaintBoundary;
-      final image=await boundary.toImage(pixelRatio:2);
-      final data=await image.toByteData(format:ui.ImageByteFormat.png);
-      if(data==null)return;
-      final dir=await getApplicationDocumentsDirectory();
+
+class _DrawingPageState extends State<DrawingPage> {
+  final strokes = <Stroke>[];
+  List<Offset> active = [];
+  Color color = Colors.red;
+  double width = 5;
+  double activeStrokeWidth = 5;
+  ui.Image? sourceImage;
+  bool loadingImage = true;
+  String? imageLoadError;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSourceImage();
+  }
+
+  Future<void> _loadSourceImage() async {
+    try {
+      final bytes = await File(widget.imagePath).readAsBytes();
+      final codec = await ui.instantiateImageCodec(bytes);
+      final frame = await codec.getNextFrame();
+      codec.dispose();
+      if (!mounted) {
+        frame.image.dispose();
+        return;
+      }
+      setState(() {
+        sourceImage = frame.image;
+        loadingImage = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        imageLoadError = error.toString();
+        loadingImage = false;
+      });
+    }
+  }
+
+  Rect _imageRect(Size viewport) {
+    final image = sourceImage!;
+    final sourceSize = Size(image.width.toDouble(), image.height.toDouble());
+    final fitted = applyBoxFit(BoxFit.contain, sourceSize, viewport);
+    return Alignment.center.inscribe(fitted.destination, Offset.zero & viewport);
+  }
+
+  Offset? _sourcePoint(Offset localPosition, Size viewport) {
+    final image = sourceImage;
+    if (image == null || viewport.isEmpty) return null;
+    final rect = _imageRect(viewport);
+    if (!rect.contains(localPosition)) return null;
+    return Offset(
+      (localPosition.dx - rect.left) * image.width / rect.width,
+      (localPosition.dy - rect.top) * image.height / rect.height,
+    );
+  }
+
+  void _startStroke(DragStartDetails details, Size viewport) {
+    final image = sourceImage;
+    if (image == null) return;
+    final rect = _imageRect(viewport);
+    final point = _sourcePoint(details.localPosition, viewport);
+    if (point == null) return;
+    setState(() {
+      active = [point];
+      // Keep brush thickness proportional to the source image, not the
+      // device's current display size.
+      activeStrokeWidth = width * image.width / rect.width;
+    });
+  }
+
+  void _continueStroke(DragUpdateDetails details, Size viewport) {
+    final point = _sourcePoint(details.localPosition, viewport);
+    if (point == null || active.isEmpty) return;
+    setState(() => active.add(point));
+  }
+
+  void _finishStroke() {
+    if (active.isEmpty) return;
+    setState(() {
+      strokes.add(Stroke(List.of(active), color, activeStrokeWidth));
+      active = [];
+    });
+  }
+
+  Future<void> save() async {
+    final image = sourceImage;
+    if (image == null) return;
+    try {
+      // Render directly at the original file's pixel dimensions. Capturing a
+      // RepaintBoundary here would bake the phone's viewport size into the
+      // output and progressively reduce resolution on repeated edits.
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(
+        recorder,
+        Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+      );
+      final painter = DrawingPainter(
+        image,
+        strokes,
+        active,
+        color,
+        activeStrokeWidth,
+      );
+      painter.paint(canvas, Size(image.width.toDouble(), image.height.toDouble()));
+      final picture = recorder.endRecording();
+      final output = await picture.toImage(image.width, image.height);
+      picture.dispose();
+      final data = await output.toByteData(format: ui.ImageByteFormat.png);
+      output.dispose();
+      if (data == null) {
+        throw StateError('Unable to encode the edited image.');
+      }
+
+      final dir = await getApplicationDocumentsDirectory();
       final folder = Directory('${dir.path}/notebook_images');
-      if(!await folder.exists())await folder.create(recursive:true);
-      final file = File('${folder.path}/drawing_${DateTime.now().microsecondsSinceEpoch}.png');
-      await file.writeAsBytes(data.buffer.asUint8List());
-      if(mounted)Navigator.pop(context,file.path);
-    }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('ذخیره تصویر انجام نشد. دوباره تلاش کن.')));}
+      if (!await folder.exists()) await folder.create(recursive: true);
+      final file = File(
+        '${folder.path}/drawing_${DateTime.now().microsecondsSinceEpoch}.png',
+      );
+      await file.writeAsBytes(data.buffer.asUint8List(), flush: true);
+      if (mounted) Navigator.pop(context, file.path);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('ذخیره تصویر انجام نشد: $error')),
+        );
+      }
+    }
   }
+
   @override
-  Widget build(BuildContext context)=>Directionality(textDirection:TextDirection.rtl,child:Scaffold(
-    appBar:AppBar(title:const Text('نقاشی روی عکس'),actions:[
-      IconButton(onPressed:strokes.isEmpty?null:()=>setState(()=>strokes.removeLast()),tooltip:'بازگشت یک مرحله',icon:const Icon(Icons.undo)),
-      IconButton(onPressed:()=>setState(()=>strokes.clear()),tooltip:'پاک کردن نقاشی',icon:const Icon(Icons.delete_sweep_outlined)),
-      TextButton(onPressed:()=>Navigator.pop(context,widget.imagePath),child:const Text('بدون نقاشی')),
-      TextButton.icon(onPressed:save,icon:const Icon(Icons.check),label:const Text('ذخیره')),
-    ]),
-    body:Column(children:[
-      Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:8),child:Row(children:[
-        for(final c in [Colors.red,Colors.blue,Colors.green,Colors.yellow,Colors.black,Colors.white])
-          GestureDetector(onTap:()=>setState(()=>color=c),child:Container(margin:const EdgeInsets.symmetric(horizontal:5),width:27,height:27,decoration:BoxDecoration(color:c,shape:BoxShape.circle,border:Border.all(color:color==c?Colors.deepPurple:Colors.grey,width:color==c?3:1)))),
-        const Spacer(),const Text('ضخامت'),SizedBox(width:100,child:Slider(value:width,min:2,max:16,onChanged:(v)=>setState(()=>width=v))),
-      ])),
-      Expanded(child:Center(child:RepaintBoundary(key:boundaryKey,child:GestureDetector(
-        onPanStart:(d)=>setState(()=>active=[d.localPosition]),
-        onPanUpdate:(d)=>setState(()=>active.add(d.localPosition)),
-        onPanEnd:(_) => setState(() { if(active.isNotEmpty) strokes.add(Stroke(List.of(active),color,width)); active=[]; }),
-        child:Stack(fit:StackFit.expand,children:[
-          Image.file(File(widget.imagePath),fit:BoxFit.contain),
-          CustomPaint(painter:DrawingPainter(strokes,active,color,width),size:Size.infinite),
-        ]),
-      )))),
-      const Padding(padding:EdgeInsets.all(10),child:Text('با انگشت روی عکس نقاشی کن و ذخیره را بزن.')),
-    ]),
-  ));
+  void dispose() {
+    sourceImage?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Directionality(
+    textDirection: TextDirection.rtl,
+    child: Scaffold(
+      appBar: AppBar(
+        title: const Text('نقاشی روی عکس'),
+        actions: [
+          IconButton(
+            onPressed: strokes.isEmpty
+                ? null
+                : () => setState(() => strokes.removeLast()),
+            tooltip: 'بازگشت یک مرحله',
+            icon: const Icon(Icons.undo),
+          ),
+          IconButton(
+            onPressed: () => setState(() {
+              strokes.clear();
+              active = [];
+            }),
+            tooltip: 'پاک کردن نقاشی',
+            icon: const Icon(Icons.delete_sweep_outlined),
+          ),
+          TextButton(
+            onPressed: loadingImage || imageLoadError != null
+                ? null
+                : () => Navigator.pop(context, widget.imagePath),
+            child: const Text('بدون نقاشی'),
+          ),
+          TextButton.icon(
+            onPressed: loadingImage || sourceImage == null ? null : save,
+            icon: const Icon(Icons.check),
+            label: const Text('ذخیره'),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Row(
+              children: [
+                for (final c in [
+                  Colors.red,
+                  Colors.blue,
+                  Colors.green,
+                  Colors.yellow,
+                  Colors.black,
+                  Colors.white,
+                ])
+                  GestureDetector(
+                    onTap: () => setState(() => color = c),
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 5),
+                      width: 27,
+                      height: 27,
+                      decoration: BoxDecoration(
+                        color: c,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: color == c ? Colors.deepPurple : Colors.grey,
+                          width: color == c ? 3 : 1,
+                        ),
+                      ),
+                    ),
+                  ),
+                const Spacer(),
+                const Text('ضخامت'),
+                SizedBox(
+                  width: 100,
+                  child: Slider(
+                    value: width,
+                    min: 2,
+                    max: 16,
+                    onChanged: (value) => setState(() => width = value),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Center(
+              child: loadingImage
+                  ? const CircularProgressIndicator()
+                  : imageLoadError != null
+                      ? const Text('بارگذاری تصویر ناموفق بود.')
+                      : LayoutBuilder(
+                          builder: (context, constraints) {
+                            final viewport = constraints.biggest;
+                            return GestureDetector(
+                              onPanStart: (details) =>
+                                  _startStroke(details, viewport),
+                              onPanUpdate: (details) =>
+                                  _continueStroke(details, viewport),
+                              onPanEnd: (_) => _finishStroke(),
+                              child: CustomPaint(
+                                size: viewport,
+                                painter: DrawingPainter(
+                                  sourceImage!,
+                                  strokes,
+                                  active,
+                                  color,
+                                  activeStrokeWidth,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.all(10),
+            child: Text('با انگشت روی عکس نقاشی کن و ذخیره را بزن.'),
+          ),
+        ],
+      ),
+    ),
+  );
 }
-class DrawingPainter extends CustomPainter{
-  final List<Stroke> strokes;final List<Offset> active;final Color color;final double width;
-  DrawingPainter(this.strokes,this.active,this.color,this.width);
-  void draw(Canvas canvas,List<Offset> points,Color c,double w){
-    if(points.isEmpty)return;
-    final p=Paint()..color=c..strokeWidth=w..strokeCap=StrokeCap.round..strokeJoin=StrokeJoin.round..style=PaintingStyle.stroke;
-    if(points.length==1){canvas.drawCircle(points.first,w/2,Paint()..color=c);return;}
-    final path=Path()..moveTo(points.first.dx,points.first.dy);
-    for(final point in points.skip(1)){path.lineTo(point.dx,point.dy);}
-    canvas.drawPath(path,p);
+
+class DrawingPainter extends CustomPainter {
+  final ui.Image sourceImage;
+  final List<Stroke> strokes;
+  final List<Offset> active;
+  final Color color;
+  final double width;
+
+  DrawingPainter(
+    this.sourceImage,
+    this.strokes,
+    this.active,
+    this.color,
+    this.width,
+  );
+
+  void _drawStroke(
+    Canvas canvas,
+    List<Offset> points,
+    Color strokeColor,
+    double strokeWidth,
+  ) {
+    if (points.isEmpty) return;
+    final paint = Paint()
+      ..color = strokeColor
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..style = PaintingStyle.stroke;
+    if (points.length == 1) {
+      canvas.drawCircle(points.first, strokeWidth / 2, Paint()..color = strokeColor);
+      return;
+    }
+    final path = Path()..moveTo(points.first.dx, points.first.dy);
+    for (final point in points.skip(1)) {
+      path.lineTo(point.dx, point.dy);
+    }
+    canvas.drawPath(path, paint);
   }
+
   @override
-  void paint(Canvas canvas,Size size){for(final s in strokes){draw(canvas,s.points,s.color,s.width);}draw(canvas,active,color,width);}
+  void paint(Canvas canvas, Size size) {
+    final sourceSize = Size(
+      sourceImage.width.toDouble(),
+      sourceImage.height.toDouble(),
+    );
+    final fitted = applyBoxFit(BoxFit.contain, sourceSize, size);
+    final destination = Alignment.center.inscribe(
+      fitted.destination,
+      Offset.zero & size,
+    );
+
+    canvas.drawImageRect(
+      sourceImage,
+      Rect.fromLTWH(0, 0, sourceSize.width, sourceSize.height),
+      destination,
+      Paint()..filterQuality = FilterQuality.high,
+    );
+
+    canvas.save();
+    canvas.clipRect(destination);
+    canvas.translate(destination.left, destination.top);
+    canvas.scale(
+      destination.width / sourceSize.width,
+      destination.height / sourceSize.height,
+    );
+    for (final stroke in strokes) {
+      _drawStroke(canvas, stroke.points, stroke.color, stroke.width);
+    }
+    _drawStroke(canvas, active, color, width);
+    canvas.restore();
+  }
+
   @override
-  bool shouldRepaint(covariant DrawingPainter old)=>true;
+  bool shouldRepaint(covariant DrawingPainter oldDelegate) => true;
 }
 // CI trigger: build the latest integrated editor and note-card changes.
 
