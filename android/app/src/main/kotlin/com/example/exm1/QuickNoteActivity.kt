@@ -24,7 +24,9 @@ import java.util.TimeZone
 
 class QuickNoteActivity : Activity() {
     private lateinit var editor: EditText
-    private lateinit var titleSelector: Button
+    private lateinit var titleInput: EditText
+    private lateinit var titleSuggestions: LinearLayout
+    private lateinit var createTitleButton: Button
     private var selectedTitle: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,14 +44,60 @@ class QuickNoteActivity : Activity() {
             gravity = Gravity.RIGHT
         }, LinearLayout.LayoutParams(-1, -2))
 
-        titleSelector = Button(this).apply {
-            text = "انتخاب یا ایجاد عنوان (اختیاری)"
-            isAllCaps = false
-            setOnClickListener { showPreviousTitlePicker() }
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-        root.addView(titleSelector, LinearLayout.LayoutParams(-1, dp(48)).apply {
+        titleInput = EditText(this).apply {
+            hint = "انتخاب یا ایجاد عنوان (اختیاری)"
+            textSize = 15f
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setTextColor(Color.rgb(35, 43, 52))
+            setHintTextColor(Color.GRAY)
+            setBackgroundColor(Color.WHITE)
+        }
+        createTitleButton = Button(this).apply {
+            text = "+"
+            textSize = 22f
+            isAllCaps = false
+            visibility = View.GONE
+            setOnClickListener { createAndSelectTypedTitle() }
+        }
+        titleRow.addView(titleInput, LinearLayout.LayoutParams(0, dp(52), 1f))
+        titleRow.addView(createTitleButton, LinearLayout.LayoutParams(dp(52), dp(52)).apply {
+            marginStart = dp(6)
+        })
+        root.addView(titleRow, LinearLayout.LayoutParams(-1, dp(52)).apply {
             topMargin = dp(12)
         })
+
+        val titleScroll = android.widget.ScrollView(this).apply {
+            isFillViewport = false
+        }
+        titleSuggestions = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.WHITE)
+        }
+        titleScroll.addView(titleSuggestions)
+        root.addView(titleScroll, LinearLayout.LayoutParams(-1, dp(132)).apply {
+            topMargin = dp(4)
+        })
+        titleInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val query = s?.toString().orEmpty()
+                val exact = loadPreviousTitles().firstOrNull {
+                    normalizeTitleSearch(it) == normalizeTitleSearch(query)
+                }
+                selectedTitle = exact
+                renderTitleSuggestions(query)
+            }
+            override fun afterTextChanged(s: android.text.Editable?) = Unit
+        })
+        renderTitleSuggestions("")
 
         editor = EditText(this).apply {
             hint = "یادداشتت رو اینجا بنویس..."
@@ -228,98 +276,101 @@ class QuickNoteActivity : Activity() {
     }
 
 
-    private fun showPreviousTitlePicker() {
+    private fun renderTitleSuggestions(rawQuery: String) {
+        if (!::titleSuggestions.isInitialized) return
+        titleSuggestions.removeAllViews()
+        val query = normalizeTitleSearch(rawQuery)
         val titles = loadPreviousTitles()
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(20), dp(8), dp(20), dp(4))
-        }
-        val searchInput = EditText(this).apply {
-            hint = "جست‌وجو در موضوعات..."
-            textSize = 15f
-            isSingleLine = true
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            setBackgroundColor(Color.rgb(245, 247, 249))
-        }
-        content.addView(searchInput, LinearLayout.LayoutParams(-1, dp(48)))
+        val matches = titles.filter { query.isBlank() || normalizeTitleSearch(it).contains(query) }
+        val exactMatch = titles.firstOrNull { normalizeTitleSearch(it) == query && query.isNotBlank() }
+        createTitleButton.visibility = if (query.isNotBlank() && exactMatch == null) View.VISIBLE else View.GONE
 
-        val scroll = android.widget.ScrollView(this)
-        val results = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        scroll.addView(results)
-        content.addView(scroll, LinearLayout.LayoutParams(-1, dp(300)).apply {
-            topMargin = dp(8)
-        })
-
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("انتخاب موضوع")
-            .setView(content)
-            .setPositiveButton("＋ عنوان جدید") { _, _ -> showCreateTitleDialog() }
-            .setNegativeButton("انصراف", null)
-            .create()
-
-        fun renderResults(rawQuery: String) {
-            results.removeAllViews()
-            val normalizedQuery = normalizeTitleSearch(rawQuery)
-            val matchingTitles = titles.filter {
-                normalizedQuery.isBlank() || normalizeTitleSearch(it).contains(normalizedQuery)
-            }
-            val options: List<String?> = if (normalizedQuery.isBlank()) {
-                listOf(null) + matchingTitles
-            } else {
-                matchingTitles
-            }
-            if (options.isEmpty()) {
-                results.addView(TextView(this).apply {
-                    text = "موضوعی با این عبارت پیدا نشد."
-                    textSize = 14f
-                    gravity = Gravity.CENTER
+        if (matches.isEmpty()) {
+            if (query.isNotBlank()) {
+                titleSuggestions.addView(TextView(this).apply {
+                    text = "موضوعی با این عبارت وجود ندارد؛ برای ایجاد آن + را بزن."
+                    textSize = 13f
+                    gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
                     setTextColor(Color.GRAY)
-                    setPadding(0, dp(22), 0, dp(22))
+                    setPadding(dp(10), dp(8), dp(10), dp(8))
                 }, LinearLayout.LayoutParams(-1, -2))
-                return
+            } else {
+                titleSuggestions.addView(TextView(this).apply {
+                    text = "موضوعات قبلی اینجا نمایش داده می‌شوند."
+                    textSize = 13f
+                    gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+                    setTextColor(Color.GRAY)
+                    setPadding(dp(10), dp(8), dp(10), dp(8))
+                }, LinearLayout.LayoutParams(-1, -2))
             }
-            options.forEach { title ->
-                val isSelected = title == selectedTitle
-                val row = TextView(this).apply {
-                    text = when {
-                        title == null -> (if (isSelected) "✓  " else "") + "بدون انتخاب عنوان"
-                        isSelected -> "✓  $title"
-                        else -> title
-                    }
-                    textSize = 15f
-                    gravity = Gravity.CENTER_VERTICAL or Gravity.RIGHT
-                    setTextColor(Color.rgb(40, 48, 58))
-                    setPadding(dp(12), dp(13), dp(12), dp(13))
-                    setBackgroundColor(
-                        if (isSelected) Color.rgb(232, 240, 248) else Color.WHITE
-                    )
-                    setOnClickListener {
-                        selectedTitle = title
-                        titleSelector.text = selectedTitle?.let { "عنوان: $it" }
-                            ?: "انتخاب یا ایجاد عنوان (اختیاری)"
-                        dialog.dismiss()
-                    }
-                }
-                results.addView(row, LinearLayout.LayoutParams(-1, -2))
-                results.addView(View(this).apply {
-                    setBackgroundColor(Color.rgb(235, 237, 240))
-                }, LinearLayout.LayoutParams(-1, dp(1)))
-            }
+            return
         }
 
-        searchInput.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                renderResults(s?.toString().orEmpty())
+        matches.forEach { title ->
+            val row = TextView(this).apply {
+                text = (if (normalizeTitleSearch(title) == normalizeTitleSearch(selectedTitle.orEmpty())) "✓  " else "") + title
+                textSize = 14f
+                gravity = Gravity.CENTER_VERTICAL or Gravity.RIGHT
+                setTextColor(Color.rgb(40, 48, 58))
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                setBackgroundColor(
+                    if (normalizeTitleSearch(title) == normalizeTitleSearch(selectedTitle.orEmpty()))
+                        Color.rgb(232, 240, 248) else Color.WHITE
+                )
+                setOnClickListener {
+                    selectedTitle = title
+                    titleInput.setText(title)
+                    titleInput.setSelection(titleInput.text.length)
+                    renderTitleSuggestions(title)
+                    Toast.makeText(this@QuickNoteActivity, "عنوان انتخاب شد.", Toast.LENGTH_SHORT).show()
+                }
             }
-            override fun afterTextChanged(s: android.text.Editable?) = Unit
-        })
-        renderResults("")
-        dialog.show()
+            titleSuggestions.addView(row, LinearLayout.LayoutParams(-1, -2))
+            titleSuggestions.addView(View(this).apply {
+                setBackgroundColor(Color.rgb(235, 237, 240))
+            }, LinearLayout.LayoutParams(-1, dp(1)))
+        }
+    }
+
+    private fun createAndSelectTypedTitle() {
+        val newTitle = titleInput.text.toString().trim()
+        if (newTitle.isEmpty()) {
+            titleInput.error = "عنوان را وارد کن"
+            return
+        }
+        val duplicateTitle = loadPreviousTitles().firstOrNull {
+            normalizeTitleSearch(it) == normalizeTitleSearch(newTitle)
+        }
+        if (duplicateTitle != null) {
+            selectedTitle = duplicateTitle
+            titleInput.setText(duplicateTitle)
+            titleInput.setSelection(titleInput.text.length)
+            renderTitleSuggestions(duplicateTitle)
+            return
+        }
+        try {
+            synchronized(NotebookStorage.lock) {
+                val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                val key = "flutter.quick_note_custom_titles"
+                val stored = prefs.getString(key, null)
+                val customTitles = if (stored.isNullOrBlank()) JSONArray() else JSONArray(stored)
+                customTitles.put(newTitle)
+                if (!prefs.edit().putString(key, customTitles.toString()).commit()) {
+                    throw IllegalStateException("ذخیره عنوان انجام نشد")
+                }
+                selectedTitle = newTitle
+                titleInput.setText(newTitle)
+                titleInput.setSelection(titleInput.text.length)
+                renderTitleSuggestions(newTitle)
+                Toast.makeText(this, "عنوان جدید ثبت و انتخاب شد.", Toast.LENGTH_SHORT).show()
+            }
+        } catch (error: Exception) {
+            Toast.makeText(
+                this,
+                "ثبت عنوان انجام نشد: ${error.message ?: "خطای ناشناخته"}",
+                Toast.LENGTH_LONG
+            ).show()
+        }
     }
 
     private fun normalizeTitleSearch(value: String): String =
