@@ -5509,6 +5509,6 @@ class DrawingPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant DrawingPainter oldDelegate) => true;
 }
-// CI trigger: build the latest integrated editor and note-card changes.
+// CI trigger: build the latest integrated editor and note-card changes on the combined feature branch.
 
 // CI trigger: build the rounded bottom action buttons.
