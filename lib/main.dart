@@ -3698,7 +3698,14 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                           label: '${opacity.round()}٪',
                           onChanged: (value) {
                             refreshDialog(() => opacity = value);
-                            if (mounted) setState(() => editorBackgroundOpacity = value);
+                            if (mounted) {
+                              setState(() {
+                                editorBackgroundOpacity = value;
+                                // Keep note-card background rendering in sync with
+                                // the opacity currently applied inside the editor.
+                                noteCardBackgroundOpacity = value;
+                              });
+                            }
                           },
                           onChangeEnd: (value) async {
                             await NotebookRepository().saveEditorBackgroundOpacity(value);
