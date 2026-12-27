@@ -382,61 +382,6 @@ class QuickNoteActivity : Activity() {
             .replace("\u200c", "")
             .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
 
-    private fun showCreateTitleDialog() {
-        val titleInput = EditText(this).apply {
-            hint = "عنوان جدید را وارد کن"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            setSingleLine(true)
-            setPadding(dp(16), dp(10), dp(16), dp(10))
-        }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("ایجاد عنوان جدید")
-            .setView(titleInput)
-            .setPositiveButton("ثبت عنوان", null)
-            .setNegativeButton("انصراف", null)
-            .create()
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val newTitle = titleInput.text.toString().trim()
-                if (newTitle.isEmpty()) {
-                    titleInput.error = "عنوان را وارد کن"
-                    return@setOnClickListener
-                }
-                val duplicateTitle = loadPreviousTitles().firstOrNull {
-                    normalizeDuplicateText(it) == normalizeDuplicateText(newTitle)
-                }
-                if (duplicateTitle != null) {
-                    titleInput.error = "این عنوان از قبل وجود دارد"
-                    Toast.makeText(this, "عنوان تکراری است؛ عنوان دیگری وارد کن.", Toast.LENGTH_LONG).show()
-                    return@setOnClickListener
-                }
-                try {
-                    synchronized(NotebookStorage.lock) {
-                    val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-                    val key = "flutter.quick_note_custom_titles"
-                    val stored = prefs.getString(key, null)
-                    val customTitles = if (stored.isNullOrBlank()) JSONArray() else JSONArray(stored)
-                    customTitles.put(newTitle)
-                    if (!prefs.edit().putString(key, customTitles.toString()).commit()) {
-                        throw IllegalStateException("ذخیره عنوان انجام نشد")
-                    }
-                    selectedTitle = newTitle
-                    titleSelector.text = "عنوان: $newTitle"
-                    Toast.makeText(this, "عنوان جدید ثبت و انتخاب شد.", Toast.LENGTH_SHORT).show()
-                    dialog.dismiss()
-                    }
-                } catch (error: Exception) {
-                    Toast.makeText(
-                        this,
-                        "ثبت عنوان انجام نشد: ${error.message ?: "خطای ناشناخته"}",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
-        }
-        dialog.show()
-    }
-
     private fun normalizeDuplicateText(value: String): String =
         value.trim()
             .lowercase(Locale.ROOT)
