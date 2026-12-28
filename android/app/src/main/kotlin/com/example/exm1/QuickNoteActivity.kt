@@ -400,7 +400,6 @@ class QuickNoteActivity : Activity() {
                     titleScroll.visibility = View.GONE
                     titleExpandButton.contentDescription = "نمایش موضوعات"
                     titleExpandButton.invalidate()
-                    titleExpandButton.contentDescription = "نمایش موضوعات"
                     renderTitleSuggestions(title)
                     Toast.makeText(this@QuickNoteActivity, "عنوان انتخاب شد.", Toast.LENGTH_SHORT).show()
                 }
