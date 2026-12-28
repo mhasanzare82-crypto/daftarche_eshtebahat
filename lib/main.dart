@@ -399,6 +399,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   bool showPinnedOnly=false;
   bool fullCardPreview = false;
   double noteCardBackgroundOpacity = 100.0;
+  double noteCardBackgroundBlur = 0.0;
   String pageDisplayMode = 'scroll';
   bool showSmartQuoteCard = true;
   bool previousTitlePickerEnabled = true;
@@ -570,6 +571,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       final loadedBackgroundImagePath = await repository.loadAppBackgroundImagePath();
       final loadedBackgroundImageOpacity = await repository.loadAppBackgroundImageOpacity();
       final loadedNoteCardBackgroundOpacity = await repository.loadEditorBackgroundOpacity();
+      final loadedNoteCardBackgroundBlur = await repository.loadEditorBackgroundBlur();
       final loadedFullCardPreview = await repository.loadFullCardPreview();
       final loadedPageDisplayMode = await repository.loadPageDisplayMode();
       final loadedSmartQuoteCardEnabled = await repository.loadSmartQuoteCardEnabled();
@@ -587,6 +589,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       pinnedFolderIds.addAll(loadedPinnedFolderIds);
       fullCardPreview = loadedFullCardPreview;
       noteCardBackgroundOpacity = loadedNoteCardBackgroundOpacity.clamp(0.0, 100.0).toDouble();
+      noteCardBackgroundBlur = loadedNoteCardBackgroundBlur.clamp(0.0, 100.0).toDouble();
       pageDisplayMode = loadedPageDisplayMode;
       showSmartQuoteCard = loadedSmartQuoteCardEnabled;
       previousTitlePickerEnabled = loadedPreviousTitlePickerEnabled;
@@ -2981,20 +2984,32 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                   color: selected
                       ? Theme.of(context).colorScheme.primaryContainer
                       : n.backgroundImagePath == null ? Color(backgroundColor) : null,
-                  image: n.backgroundImagePath != null && File(n.backgroundImagePath!).existsSync()
-                      ? DecorationImage(
-                          image: FileImage(File(n.backgroundImagePath!)),
-                          fit: BoxFit.cover,
-                          colorFilter: ColorFilter.mode(
-                            Colors.white.withValues(
-                              alpha: (noteCardBackgroundOpacity / 100).clamp(0.0, 1.0).toDouble(),
-                            ),
-                            BlendMode.modulate,
-                          ),
-                        )
-                      : null,
+
                 ),
-                child: Listener(
+                child: Stack(
+                  fit: StackFit.passthrough,
+                  children: [
+                    if (n.backgroundImagePath != null && File(n.backgroundImagePath!).existsSync())
+                      Positioned.fill(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: ImageFiltered(
+                            imageFilter: ui.ImageFilter.blur(
+                              sigmaX: noteCardBackgroundBlur * 0.24,
+                              sigmaY: noteCardBackgroundBlur * 0.24,
+                            ),
+                            child: Opacity(
+                              opacity: (noteCardBackgroundOpacity / 100).clamp(0.0, 1.0).toDouble(),
+                              child: Image.file(
+                                File(n.backgroundImagePath!),
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    Listener(
                   onPointerDown: (_) {
                     if (!_selectionMode) _startNoteHold(n);
                   },
@@ -3210,6 +3225,8 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
+                    ),
+                  ],
                 ),
               ),
             );
