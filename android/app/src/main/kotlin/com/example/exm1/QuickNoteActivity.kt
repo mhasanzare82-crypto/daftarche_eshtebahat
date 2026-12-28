@@ -29,7 +29,7 @@ import java.util.TimeZone
 class QuickNoteActivity : Activity() {
     private lateinit var editor: EditText
     private lateinit var titleInput: EditText
-    private lateinit var titleSuggestions: android.widget.GridLayout
+    private lateinit var titleSuggestions: FlowLayout
     private lateinit var titleScroll: android.widget.ScrollView
     private lateinit var createTitleButton: TextView
     private lateinit var titleExpandButton: View
@@ -145,9 +145,7 @@ class QuickNoteActivity : Activity() {
                 setStroke(dp(1), Color.rgb(230, 233, 237))
             }
         }
-        titleSuggestions = android.widget.GridLayout(this).apply {
-            columnCount = 2
-            orientation = android.widget.GridLayout.HORIZONTAL
+        titleSuggestions = FlowLayout(this).apply {
             setPadding(dp(5), dp(5), dp(5), dp(5))
             setBackgroundColor(Color.WHITE)
         }
@@ -374,10 +372,11 @@ class QuickNoteActivity : Activity() {
                 gravity = Gravity.CENTER
                 setTextColor(Color.GRAY)
                 setPadding(dp(10), dp(12), dp(10), dp(12))
-            }, android.widget.GridLayout.LayoutParams().apply {
-                width = -1
-                height = -2
-                columnSpec = android.widget.GridLayout.spec(0, 2)
+            }, ViewGroup.MarginLayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(dp(3), dp(3), dp(3), dp(3))
             })
             return
         }
@@ -392,8 +391,9 @@ class QuickNoteActivity : Activity() {
                 maxLines = 2
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setTextColor(Color.rgb(40, 48, 58))
-                setPadding(dp(7), dp(5), dp(7), dp(5))
-                minHeight = dp(42)
+                setPadding(dp(8), dp(2), dp(8), dp(2))
+                minHeight = dp(30)
+                maxWidth = resources.displayMetrics.widthPixels - dp(70)
                 background = GradientDrawable().apply {
                     setColor(if (isSelected) Color.rgb(232, 240, 248) else Color.WHITE)
                     setCornerRadius(dp(7).toFloat())
@@ -414,15 +414,11 @@ class QuickNoteActivity : Activity() {
                     Toast.makeText(this@QuickNoteActivity, "عنوان انتخاب شد.", Toast.LENGTH_SHORT).show()
                 }
             }
-            titleSuggestions.addView(cell, android.widget.GridLayout.LayoutParams().apply {
-                width = 0
-                height = dp(44)
-                columnSpec = android.widget.GridLayout.spec(
-                    android.widget.GridLayout.UNDEFINED,
-                    1f
-                )
-                rowSpec = android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED)
-                setMargins(dp(3), dp(3), dp(3), dp(3))
+            titleSuggestions.addView(cell, ViewGroup.MarginLayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(dp(3), dp(2), dp(3), dp(2))
             })
         }
     }
@@ -704,6 +700,115 @@ class QuickNoteActivity : Activity() {
             // than silently dropping either the old note or the new entry.
             previousBody + separator + newEntry
         }
+    }
+
+    /**
+     * A compact, content-sized wrapping layout for topic chips.
+     * Each child keeps its measured text width and moves to the next row
+     * only when the remaining horizontal space is insufficient.
+     */
+    private class FlowLayout(context: Context) : ViewGroup(context) {
+        private val rows = mutableListOf<MutableList<View>>()
+        private val rowHeights = mutableListOf<Int>()
+
+        override fun generateDefaultLayoutParams(): ViewGroup.LayoutParams =
+            MarginLayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+
+        override fun generateLayoutParams(attrs: android.util.AttributeSet): ViewGroup.LayoutParams =
+            MarginLayoutParams(context, attrs)
+
+        override fun generateLayoutParams(p: ViewGroup.LayoutParams): ViewGroup.LayoutParams =
+            if (p is MarginLayoutParams) MarginLayoutParams(p) else MarginLayoutParams(p)
+
+        override fun checkLayoutParams(p: ViewGroup.LayoutParams): Boolean =
+            p is MarginLayoutParams
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            rows.clear()
+            rowHeights.clear()
+            val widthMode = MeasureSpec.getMode(widthMeasureSpec)
+            val measuredWidth = MeasureSpec.getSize(widthMeasureSpec)
+            val availableWidth = (measuredWidth - paddingLeft - paddingRight).coerceAtLeast(0)
+            var currentRow = mutableListOf<View>()
+            var currentWidth = 0
+            var currentHeight = 0
+            var totalHeight = paddingTop + paddingBottom
+
+            for (index in 0 until childCount) {
+                val child = getChildAt(index)
+                if (child.visibility == View.GONE) continue
+                val lp = child.layoutParams as MarginLayoutParams
+                val childWidthSpec = getChildMeasureSpec(
+                    widthMeasureSpec,
+                    paddingLeft + paddingRight + lp.leftMargin + lp.rightMargin,
+                    lp.width
+                )
+                val childHeightSpec = getChildMeasureSpec(
+                    heightMeasureSpec,
+                    paddingTop + paddingBottom + lp.topMargin + lp.bottomMargin,
+                    lp.height
+                )
+                child.measure(childWidthSpec, childHeightSpec)
+                val childWidth = child.measuredWidth + lp.leftMargin + lp.rightMargin
+                val childHeight = child.measuredHeight + lp.topMargin + lp.bottomMargin
+
+                if (currentRow.isNotEmpty() && currentWidth + childWidth > availableWidth) {
+                    rows.add(currentRow)
+                    rowHeights.add(currentHeight)
+                    totalHeight += currentHeight
+                    currentRow = mutableListOf()
+                    currentWidth = 0
+                    currentHeight = 0
+                }
+                currentRow.add(child)
+                currentWidth += childWidth
+                currentHeight = maxOf(currentHeight, childHeight)
+            }
+
+            if (currentRow.isNotEmpty()) {
+                rows.add(currentRow)
+                rowHeights.add(currentHeight)
+                totalHeight += currentHeight
+            }
+            if (rows.size > 1) totalHeight += (rows.size - 1) * dp(2)
+            val desiredWidth = if (widthMode == MeasureSpec.UNSPECIFIED) {
+                rows.maxOfOrNull { row ->
+                    row.sumOf { child ->
+                        val lp = child.layoutParams as MarginLayoutParams
+                        child.measuredWidth + lp.leftMargin + lp.rightMargin
+                    }
+                } ?: 0
+            } else measuredWidth
+            setMeasuredDimension(
+                resolveSize(desiredWidth + paddingLeft + paddingRight, widthMeasureSpec),
+                resolveSize(totalHeight, heightMeasureSpec)
+            )
+        }
+
+        override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+            val rtl = layoutDirection == View.LAYOUT_DIRECTION_RTL
+            var y = paddingTop
+            rows.forEachIndexed { rowIndex, row ->
+                val rowHeight = rowHeights[rowIndex]
+                var x = if (rtl) width - paddingRight else paddingLeft
+                row.forEach { child ->
+                    val lp = child.layoutParams as MarginLayoutParams
+                    if (rtl) {
+                        x -= lp.rightMargin + child.measuredWidth
+                        child.layout(x, y + lp.topMargin, x + child.measuredWidth, y + lp.topMargin + child.measuredHeight)
+                        x -= lp.leftMargin
+                    } else {
+                        x += lp.leftMargin
+                        child.layout(x, y + lp.topMargin, x + child.measuredWidth, y + lp.topMargin + child.measuredHeight)
+                        x += child.measuredWidth + lp.rightMargin
+                    }
+                }
+                y += rowHeight + dp(2)
+            }
+        }
+
+        private fun dp(value: Int): Int =
+            (value * resources.displayMetrics.density).toInt()
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
