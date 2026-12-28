@@ -146,6 +146,7 @@ class QuickNoteActivity : Activity() {
             }
         }
         titleSuggestions = FlowLayout(this).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(dp(5), dp(5), dp(5), dp(5))
             setBackgroundColor(Color.WHITE)
         }
@@ -387,7 +388,10 @@ class QuickNoteActivity : Activity() {
             val cell = TextView(this).apply {
                 text = (if (isSelected) "✓  " else "") + title
                 textSize = 13f
-                gravity = Gravity.CENTER
+                gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+                textDirection = View.TEXT_DIRECTION_RTL
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
                 maxLines = 2
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setTextColor(Color.rgb(40, 48, 58))
@@ -571,8 +575,20 @@ class QuickNoteActivity : Activity() {
         } catch (_: Exception) {
             emptyList()
         }
-        return (noteTitles + customTitles)
-            .distinctBy { it.lowercase(Locale.ROOT) }
+        // Rank topics by how often they have actually been used in saved notes.
+        // Custom topics remain available even before their first use.
+        val usageCounts = noteTitles
+            .groupingBy { normalizeTitleSearch(it) }
+            .eachCount()
+        val combined = (noteTitles + customTitles)
+            .distinctBy { normalizeTitleSearch(it) }
+        return combined.withIndex()
+            .sortedWith(
+                compareByDescending<IndexedValue<String>> {
+                    usageCounts[normalizeTitleSearch(it.value)] ?: 0
+                }.thenBy { it.index }
+            )
+            .map { it.value }
             .sortedBy { it.lowercase(Locale.ROOT) }
     }
 
