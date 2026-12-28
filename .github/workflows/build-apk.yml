@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - 'release/**'
       - feature/quick-note-title-selection-integration
       - fix/editor-toolbar-color-alignment-slots
       - fix/editor-toolbar-unused-methods
