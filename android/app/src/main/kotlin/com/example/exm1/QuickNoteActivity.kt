@@ -29,7 +29,7 @@ import java.util.TimeZone
 class QuickNoteActivity : Activity() {
     private lateinit var editor: EditText
     private lateinit var titleInput: EditText
-    private lateinit var titleSuggestions: LinearLayout
+    private lateinit var titleSuggestions: android.widget.GridLayout
     private lateinit var titleScroll: android.widget.ScrollView
     private lateinit var createTitleButton: TextView
     private lateinit var titleExpandButton: View
@@ -145,8 +145,10 @@ class QuickNoteActivity : Activity() {
                 setStroke(dp(1), Color.rgb(230, 233, 237))
             }
         }
-        titleSuggestions = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        titleSuggestions = android.widget.GridLayout(this).apply {
+            columnCount = 2
+            orientation = android.widget.GridLayout.HORIZONTAL
+            setPadding(dp(5), dp(5), dp(5), dp(5))
             setBackgroundColor(Color.WHITE)
         }
         titleScroll.addView(titleSuggestions)
@@ -355,43 +357,51 @@ class QuickNoteActivity : Activity() {
         if (!::titleSuggestions.isInitialized) return
         titleSuggestions.removeAllViews()
         if (!titleSuggestionsExpanded) return
+
         val query = normalizeTitleSearch(rawQuery)
         val titles = loadPreviousTitles()
         val matches = titles.filter { query.isBlank() || normalizeTitleSearch(it).contains(query) }
 
         if (matches.isEmpty()) {
-            if (query.isNotBlank()) {
-                titleSuggestions.addView(TextView(this).apply {
-                    text = "موضوعی با این عبارت وجود ندارد؛ برای ایجاد آن + را بزن."
-                    textSize = 13f
-                    gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
-                    setTextColor(Color.GRAY)
-                    setPadding(dp(10), dp(8), dp(10), dp(8))
-                }, LinearLayout.LayoutParams(-1, -2))
+            val message = if (query.isNotBlank()) {
+                "موضوعی با این عبارت وجود ندارد؛ برای ایجاد آن + را بزن."
             } else {
-                titleSuggestions.addView(TextView(this).apply {
-                    text = "موضوعات قبلی اینجا نمایش داده می‌شوند."
-                    textSize = 13f
-                    gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
-                    setTextColor(Color.GRAY)
-                    setPadding(dp(10), dp(8), dp(10), dp(8))
-                }, LinearLayout.LayoutParams(-1, -2))
+                "موضوعات قبلی اینجا نمایش داده می‌شوند."
             }
+            titleSuggestions.addView(TextView(this).apply {
+                text = message
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTextColor(Color.GRAY)
+                setPadding(dp(10), dp(12), dp(10), dp(12))
+            }, android.widget.GridLayout.LayoutParams().apply {
+                width = -1
+                height = -2
+                columnSpec = android.widget.GridLayout.spec(0, 2)
+            })
             return
         }
 
         matches.forEach { title ->
-            val row = TextView(this).apply {
-                text = (if (normalizeTitleSearch(title) == normalizeTitleSearch(selectedTitle.orEmpty())) "✓  " else "") + title
-                textSize = 14f
-                gravity = Gravity.CENTER_VERTICAL or Gravity.RIGHT
+            val isSelected = normalizeTitleSearch(title) ==
+                normalizeTitleSearch(selectedTitle.orEmpty())
+            val cell = TextView(this).apply {
+                text = (if (isSelected) "✓  " else "") + title
+                textSize = 13f
+                gravity = Gravity.CENTER
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 setTextColor(Color.rgb(40, 48, 58))
-                setPadding(dp(10), dp(3), dp(10), dp(3))
-                minHeight = dp(35)
-                setBackgroundColor(
-                    if (normalizeTitleSearch(title) == normalizeTitleSearch(selectedTitle.orEmpty()))
-                        Color.rgb(232, 240, 248) else Color.WHITE
-                )
+                setPadding(dp(7), dp(5), dp(7), dp(5))
+                minHeight = dp(42)
+                background = GradientDrawable().apply {
+                    setColor(if (isSelected) Color.rgb(232, 240, 248) else Color.WHITE)
+                    setCornerRadius(dp(7).toFloat())
+                    setStroke(
+                        dp(1),
+                        if (isSelected) Color.rgb(125, 165, 202) else Color.rgb(230, 233, 237)
+                    )
+                }
                 setOnClickListener {
                     selectedTitle = title
                     titleInput.setText(title)
@@ -404,10 +414,16 @@ class QuickNoteActivity : Activity() {
                     Toast.makeText(this@QuickNoteActivity, "عنوان انتخاب شد.", Toast.LENGTH_SHORT).show()
                 }
             }
-            titleSuggestions.addView(row, LinearLayout.LayoutParams(-1, -2))
-            titleSuggestions.addView(View(this).apply {
-                setBackgroundColor(Color.rgb(235, 237, 240))
-            }, LinearLayout.LayoutParams(-1, dp(1)))
+            titleSuggestions.addView(cell, android.widget.GridLayout.LayoutParams().apply {
+                width = 0
+                height = dp(44)
+                columnSpec = android.widget.GridLayout.spec(
+                    android.widget.GridLayout.UNDEFINED,
+                    1f
+                )
+                rowSpec = android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED)
+                setMargins(dp(3), dp(3), dp(3), dp(3))
+            })
         }
     }
 
