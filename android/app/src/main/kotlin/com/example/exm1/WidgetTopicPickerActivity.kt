@@ -186,7 +186,7 @@ class WidgetTopicPickerActivity : Activity() {
         val rankedTopics = grouped.values.sortedByDescending { it.size }
         if (rankedTopics.isEmpty()) return
 
-        val grid = AdaptiveTopicFlowLayout(this).apply {
+        val grid = FlowLayout(this).apply {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(dp(4), dp(5), dp(4), dp(5))
         }
@@ -203,8 +203,6 @@ class WidgetTopicPickerActivity : Activity() {
                 textDirection = View.TEXT_DIRECTION_RTL
                 textAlignment = View.TEXT_ALIGNMENT_VIEW_START
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
-                maxLines = 2
-                ellipsize = android.text.TextUtils.TruncateAt.END
                 setTextColor(Color.rgb(40, 48, 58))
                 setPadding(dp(9), dp(2), dp(9), dp(2))
                 minHeight = dp(30)
@@ -293,9 +291,10 @@ class WidgetTopicPickerActivity : Activity() {
         LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(height))
     }
 }
-private class AdaptiveTopicFlowLayout(context: Context) : ViewGroup(context) {
+private class FlowLayout(context: Context) : ViewGroup(context) {
     private val rows = mutableListOf<MutableList<View>>()
     private val rowHeights = mutableListOf<Int>()
+    var alignRowsToRight: Boolean = true
 
     override fun generateDefaultLayoutParams(): ViewGroup.LayoutParams =
         MarginLayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
@@ -312,72 +311,83 @@ private class AdaptiveTopicFlowLayout(context: Context) : ViewGroup(context) {
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         rows.clear()
         rowHeights.clear()
+        val widthMode = MeasureSpec.getMode(widthMeasureSpec)
         val measuredWidth = MeasureSpec.getSize(widthMeasureSpec)
         val availableWidth = (measuredWidth - paddingLeft - paddingRight).coerceAtLeast(0)
-        var row = mutableListOf<View>()
-        var rowWidth = 0
-        var rowHeight = 0
+        var currentRow = mutableListOf<View>()
+        var currentWidth = 0
+        var currentHeight = 0
         var totalHeight = paddingTop + paddingBottom
 
         for (index in 0 until childCount) {
             val child = getChildAt(index)
             if (child.visibility == View.GONE) continue
-            val params = child.layoutParams as MarginLayoutParams
+            val lp = child.layoutParams as MarginLayoutParams
             val childWidthSpec = getChildMeasureSpec(
                 widthMeasureSpec,
-                paddingLeft + paddingRight + params.leftMargin + params.rightMargin,
-                params.width
+                paddingLeft + paddingRight + lp.leftMargin + lp.rightMargin,
+                lp.width
             )
             val childHeightSpec = getChildMeasureSpec(
                 heightMeasureSpec,
-                paddingTop + paddingBottom + params.topMargin + params.bottomMargin,
-                params.height
+                paddingTop + paddingBottom + lp.topMargin + lp.bottomMargin,
+                lp.height
             )
             child.measure(childWidthSpec, childHeightSpec)
-            val childWidth = child.measuredWidth + params.leftMargin + params.rightMargin
-            val childHeight = child.measuredHeight + params.topMargin + params.bottomMargin
+            val childWidth = child.measuredWidth + lp.leftMargin + lp.rightMargin
+            val childHeight = child.measuredHeight + lp.topMargin + lp.bottomMargin
 
-            if (row.isNotEmpty() && rowWidth + childWidth > availableWidth) {
-                rows.add(row)
-                rowHeights.add(rowHeight)
-                totalHeight += rowHeight
-                row = mutableListOf()
-                rowWidth = 0
-                rowHeight = 0
+            if (currentRow.isNotEmpty() && currentWidth + childWidth > availableWidth) {
+                rows.add(currentRow)
+                rowHeights.add(currentHeight)
+                totalHeight += currentHeight
+                currentRow = mutableListOf()
+                currentWidth = 0
+                currentHeight = 0
             }
-            row.add(child)
-            rowWidth += childWidth
-            rowHeight = maxOf(rowHeight, childHeight)
+            currentRow.add(child)
+            currentWidth += childWidth
+            currentHeight = maxOf(currentHeight, childHeight)
         }
 
-        if (row.isNotEmpty()) {
-            rows.add(row)
-            rowHeights.add(rowHeight)
-            totalHeight += rowHeight
+        if (currentRow.isNotEmpty()) {
+            rows.add(currentRow)
+            rowHeights.add(currentHeight)
+            totalHeight += currentHeight
         }
         if (rows.size > 1) totalHeight += (rows.size - 1) * dp(2)
+        val desiredWidth = if (widthMode == MeasureSpec.UNSPECIFIED) {
+            rows.maxOfOrNull { row ->
+                row.sumOf { child ->
+                    val lp = child.layoutParams as MarginLayoutParams
+                    child.measuredWidth + lp.leftMargin + lp.rightMargin
+                }
+            } ?: 0
+        } else measuredWidth
         setMeasuredDimension(
-            resolveSize(measuredWidth, widthMeasureSpec),
+            resolveSize(desiredWidth + paddingLeft + paddingRight, widthMeasureSpec),
             resolveSize(totalHeight, heightMeasureSpec)
         )
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         var y = paddingTop
-        rows.forEachIndexed { index, row ->
-            var x = width - paddingRight
+        rows.forEachIndexed { rowIndex, row ->
+            val rowHeight = rowHeights[rowIndex]
+            var x = if (alignRowsToRight) width - paddingRight else paddingLeft
             row.forEach { child ->
-                val params = child.layoutParams as MarginLayoutParams
-                x -= params.rightMargin + child.measuredWidth
-                child.layout(
-                    x,
-                    y + params.topMargin,
-                    x + child.measuredWidth,
-                    y + params.topMargin + child.measuredHeight
-                )
-                x -= params.leftMargin
+                val lp = child.layoutParams as MarginLayoutParams
+                if (alignRowsToRight) {
+                    x -= lp.rightMargin + child.measuredWidth
+                    child.layout(x, y + lp.topMargin, x + child.measuredWidth, y + lp.topMargin + child.measuredHeight)
+                    x -= lp.leftMargin
+                } else {
+                    x += lp.leftMargin
+                    child.layout(x, y + lp.topMargin, x + child.measuredWidth, y + lp.topMargin + child.measuredHeight)
+                    x += child.measuredWidth + lp.rightMargin
+                }
             }
-            y += rowHeights[index] + dp(2)
+            y += rowHeight + dp(2)
         }
     }
 
