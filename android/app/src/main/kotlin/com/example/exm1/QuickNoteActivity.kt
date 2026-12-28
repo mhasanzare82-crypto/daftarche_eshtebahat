@@ -443,7 +443,6 @@ class QuickNoteActivity : Activity() {
         }
 
         val popularTitles = titles.take(5)
-        val popularKeys = popularTitles.map { normalizeTitleSearch(it) }.toSet()
         popularTitles.filter { title ->
             query.isBlank() || normalizeTitleSearch(title).contains(query)
         }.forEach(::addTitleChip)
