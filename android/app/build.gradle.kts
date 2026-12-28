@@ -15,7 +15,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.mhasanzare82.daftarcheeshtebahat"
+        applicationId = "com.mhasanzare82.daftarchetrade"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
