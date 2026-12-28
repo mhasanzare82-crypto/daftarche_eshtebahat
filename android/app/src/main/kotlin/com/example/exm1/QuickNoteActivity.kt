@@ -582,13 +582,20 @@ class QuickNoteActivity : Activity() {
             .eachCount()
         val combined = (noteTitles + customTitles)
             .distinctBy { normalizeTitleSearch(it) }
-        return combined.withIndex()
+        val persianCollator = java.text.Collator.getInstance(Locale("fa"))
+        val alphabetical = compareBy<String, String>(persianCollator) { it }
+        val popularTopics = combined
             .sortedWith(
-                compareByDescending<IndexedValue<String>> {
-                    usageCounts[normalizeTitleSearch(it.value)] ?: 0
-                }.thenBy { it.index }
+                compareByDescending<String> {
+                    usageCounts[normalizeTitleSearch(it)] ?: 0
+                }.then(alphabetical)
             )
-            .map { it.value }
+            .take(5)
+        val popularKeys = popularTopics.map { normalizeTitleSearch(it) }.toSet()
+        val remainingTopics = combined
+            .filterNot { normalizeTitleSearch(it) in popularKeys }
+            .sortedWith(alphabetical)
+        return popularTopics + remainingTopics
     }
 
     /**
