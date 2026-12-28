@@ -382,7 +382,7 @@ class QuickNoteActivity : Activity() {
             return
         }
 
-        matches.forEach { title ->
+        fun addTitleChip(title: String) {
             val isSelected = normalizeTitleSearch(title) ==
                 normalizeTitleSearch(selectedTitle.orEmpty())
             val cell = TextView(this).apply {
@@ -424,6 +424,40 @@ class QuickNoteActivity : Activity() {
             ).apply {
                 setMargins(dp(3), dp(2), dp(3), dp(2))
             })
+        }
+
+        fun addLetterHeader(letter: String) {
+            val header = TextView(this).apply {
+                text = letter
+                textSize = 14f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+                textDirection = View.TEXT_DIRECTION_RTL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                setTextColor(Color.rgb(55, 75, 96))
+                setPadding(dp(8), dp(6), dp(8), dp(4))
+            }
+            titleSuggestions.addView(header, ViewGroup.MarginLayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(2), dp(7), dp(2), dp(1)) })
+        }
+
+        val popularTitles = titles.take(5)
+        val popularKeys = popularTitles.map { normalizeTitleSearch(it) }.toSet()
+        popularTitles.filter { title ->
+            query.isBlank() || normalizeTitleSearch(title).contains(query)
+        }.forEach(::addTitleChip)
+
+        val remainingTitles = titles.drop(5).filter { title ->
+            query.isBlank() || normalizeTitleSearch(title).contains(query)
+        }
+        val persianCollator = java.text.Collator.getInstance(Locale("fa"))
+        val letterGroups = remainingTitles.groupBy { title ->
+            title.trim().firstOrNull()?.toString() ?: "#"
+        }.toSortedMap(persianCollator)
+        letterGroups.forEach { (letter, groupedTitles) ->
+            addLetterHeader(letter)
+            groupedTitles.forEach(::addTitleChip)
         }
     }
 
