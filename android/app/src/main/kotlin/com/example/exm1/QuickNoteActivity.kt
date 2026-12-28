@@ -9,6 +9,10 @@ import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.drawable.GradientDrawable
 import android.text.InputType
 import android.widget.Button
 import android.widget.EditText
@@ -25,8 +29,11 @@ import java.util.TimeZone
 class QuickNoteActivity : Activity() {
     private lateinit var editor: EditText
     private lateinit var titleInput: EditText
-    private lateinit var titleSuggestions: LinearLayout
-    private lateinit var createTitleButton: Button
+    private lateinit var titleSuggestions: FlowLayout
+    private lateinit var titleScroll: android.widget.ScrollView
+    private lateinit var createTitleButton: TextView
+    private lateinit var titleExpandButton: View
+    private var titleSuggestionsExpanded = false
     private var selectedTitle: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,43 +54,105 @@ class QuickNoteActivity : Activity() {
         val titleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(6), dp(3), dp(6), dp(3))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                setCornerRadius(dp(10).toFloat())
+                setStroke(dp(1), Color.rgb(220, 225, 231))
+            }
         }
         titleInput = EditText(this).apply {
             hint = "انتخاب یا ایجاد عنوان (اختیاری)"
             textSize = 15f
             isSingleLine = true
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setPadding(dp(10), dp(8), dp(10), dp(8))
             setTextColor(Color.rgb(35, 43, 52))
             setHintTextColor(Color.GRAY)
-            setBackgroundColor(Color.WHITE)
+            setBackgroundColor(Color.TRANSPARENT)
+            textDirection = View.TEXT_DIRECTION_RTL
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
         }
-        createTitleButton = Button(this).apply {
+        createTitleButton = TextView(this).apply {
             text = "+"
-            textSize = 22f
-            isAllCaps = false
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
             visibility = View.GONE
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.rgb(48, 119, 184))
+            }
+            elevation = dp(1).toFloat()
+            contentDescription = "ایجاد موضوع جدید"
             setOnClickListener { createAndSelectTypedTitle() }
         }
-        titleRow.addView(titleInput, LinearLayout.LayoutParams(0, dp(52), 1f))
-        titleRow.addView(createTitleButton, LinearLayout.LayoutParams(dp(52), dp(52)).apply {
-            marginStart = dp(6)
+        titleExpandButton = object : View(this) {
+            private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(92, 105, 120)
+                style = Paint.Style.STROKE
+                strokeWidth = dp(2).toFloat()
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+            }
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                val centerX = width / 2f
+                val centerY = height / 2f
+                val half = dp(5).toFloat()
+                val path = Path().apply {
+                    if (titleSuggestionsExpanded) {
+                        moveTo(centerX - half, centerY + half / 2)
+                        lineTo(centerX, centerY - half / 2)
+                        lineTo(centerX + half, centerY + half / 2)
+                    } else {
+                        moveTo(centerX - half, centerY - half / 2)
+                        lineTo(centerX, centerY + half / 2)
+                        lineTo(centerX + half, centerY - half / 2)
+                    }
+                }
+                canvas.drawPath(path, paint)
+            }
+        }.apply {
+            contentDescription = "نمایش موضوعات"
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                titleSuggestionsExpanded = !titleSuggestionsExpanded
+                contentDescription = if (titleSuggestionsExpanded) "بستن فهرست موضوعات" else "نمایش موضوعات"
+                titleScroll.visibility = if (titleSuggestionsExpanded) View.VISIBLE else View.GONE
+                invalidate()
+                renderTitleSuggestions(titleInput.text.toString())
+            }
+        }
+        titleRow.addView(titleExpandButton, LinearLayout.LayoutParams(dp(32), dp(38)))
+        titleRow.addView(createTitleButton, LinearLayout.LayoutParams(dp(27), dp(27)).apply {
+            marginStart = dp(2)
+            marginEnd = dp(2)
         })
-        root.addView(titleRow, LinearLayout.LayoutParams(-1, dp(52)).apply {
+        titleRow.addView(titleInput, LinearLayout.LayoutParams(0, dp(46), 1f))
+        root.addView(titleRow, LinearLayout.LayoutParams(-1, dp(54)).apply {
             topMargin = dp(12)
         })
 
-        val titleScroll = android.widget.ScrollView(this).apply {
+        titleScroll = android.widget.ScrollView(this).apply {
             isFillViewport = false
+            visibility = View.GONE
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                setCornerRadius(dp(8).toFloat())
+                setStroke(dp(1), Color.rgb(230, 233, 237))
+            }
         }
-        titleSuggestions = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        titleSuggestions = FlowLayout(this).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(5), dp(5), dp(5), dp(5))
             setBackgroundColor(Color.WHITE)
         }
         titleScroll.addView(titleSuggestions)
-        root.addView(titleScroll, LinearLayout.LayoutParams(-1, dp(132)).apply {
-            topMargin = dp(4)
+        root.addView(titleScroll, LinearLayout.LayoutParams(-1, dp(370)).apply {
+            topMargin = dp(5)
         })
         titleInput.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -93,6 +162,13 @@ class QuickNoteActivity : Activity() {
                     normalizeTitleSearch(it) == normalizeTitleSearch(query)
                 }
                 selectedTitle = exact
+                createTitleButton.visibility = if (query.isNotBlank() && exact == null) View.VISIBLE else View.GONE
+                if (query.isNotBlank()) {
+                    titleSuggestionsExpanded = true
+                    titleExpandButton.contentDescription = "بستن فهرست موضوعات"
+                    titleExpandButton.invalidate()
+                    titleScroll.visibility = View.VISIBLE
+                }
                 renderTitleSuggestions(query)
             }
             override fun afterTextChanged(s: android.text.Editable?) = Unit
@@ -279,56 +355,75 @@ class QuickNoteActivity : Activity() {
     private fun renderTitleSuggestions(rawQuery: String) {
         if (!::titleSuggestions.isInitialized) return
         titleSuggestions.removeAllViews()
+        if (!titleSuggestionsExpanded) return
+
         val query = normalizeTitleSearch(rawQuery)
         val titles = loadPreviousTitles()
         val matches = titles.filter { query.isBlank() || normalizeTitleSearch(it).contains(query) }
-        val exactMatch = titles.firstOrNull { normalizeTitleSearch(it) == query && query.isNotBlank() }
-        createTitleButton.visibility = if (query.isNotBlank() && exactMatch == null) View.VISIBLE else View.GONE
 
         if (matches.isEmpty()) {
-            if (query.isNotBlank()) {
-                titleSuggestions.addView(TextView(this).apply {
-                    text = "موضوعی با این عبارت وجود ندارد؛ برای ایجاد آن + را بزن."
-                    textSize = 13f
-                    gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
-                    setTextColor(Color.GRAY)
-                    setPadding(dp(10), dp(8), dp(10), dp(8))
-                }, LinearLayout.LayoutParams(-1, -2))
+            val message = if (query.isNotBlank()) {
+                "موضوعی با این عبارت وجود ندارد؛ برای ایجاد آن + را بزن."
             } else {
-                titleSuggestions.addView(TextView(this).apply {
-                    text = "موضوعات قبلی اینجا نمایش داده می‌شوند."
-                    textSize = 13f
-                    gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
-                    setTextColor(Color.GRAY)
-                    setPadding(dp(10), dp(8), dp(10), dp(8))
-                }, LinearLayout.LayoutParams(-1, -2))
+                "موضوعات قبلی اینجا نمایش داده می‌شوند."
             }
+            titleSuggestions.addView(TextView(this).apply {
+                text = message
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTextColor(Color.GRAY)
+                setPadding(dp(10), dp(12), dp(10), dp(12))
+            }, ViewGroup.MarginLayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(dp(3), dp(3), dp(3), dp(3))
+            })
             return
         }
 
         matches.forEach { title ->
-            val row = TextView(this).apply {
-                text = (if (normalizeTitleSearch(title) == normalizeTitleSearch(selectedTitle.orEmpty())) "✓  " else "") + title
-                textSize = 14f
-                gravity = Gravity.CENTER_VERTICAL or Gravity.RIGHT
+            val isSelected = normalizeTitleSearch(title) ==
+                normalizeTitleSearch(selectedTitle.orEmpty())
+            val cell = TextView(this).apply {
+                text = (if (isSelected) "✓  " else "") + title
+                textSize = 13f
+                gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+                textDirection = View.TEXT_DIRECTION_RTL
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 setTextColor(Color.rgb(40, 48, 58))
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-                setBackgroundColor(
-                    if (normalizeTitleSearch(title) == normalizeTitleSearch(selectedTitle.orEmpty()))
-                        Color.rgb(232, 240, 248) else Color.WHITE
-                )
+                setPadding(dp(8), dp(2), dp(8), dp(2))
+                minHeight = dp(30)
+                maxWidth = resources.displayMetrics.widthPixels - dp(70)
+                background = GradientDrawable().apply {
+                    setColor(if (isSelected) Color.rgb(232, 240, 248) else Color.WHITE)
+                    setCornerRadius(dp(7).toFloat())
+                    setStroke(
+                        dp(1),
+                        if (isSelected) Color.rgb(125, 165, 202) else Color.rgb(230, 233, 237)
+                    )
+                }
                 setOnClickListener {
                     selectedTitle = title
                     titleInput.setText(title)
                     titleInput.setSelection(titleInput.text.length)
+                    titleSuggestionsExpanded = false
+                    titleScroll.visibility = View.GONE
+                    titleExpandButton.contentDescription = "نمایش موضوعات"
+                    titleExpandButton.invalidate()
                     renderTitleSuggestions(title)
                     Toast.makeText(this@QuickNoteActivity, "عنوان انتخاب شد.", Toast.LENGTH_SHORT).show()
                 }
             }
-            titleSuggestions.addView(row, LinearLayout.LayoutParams(-1, -2))
-            titleSuggestions.addView(View(this).apply {
-                setBackgroundColor(Color.rgb(235, 237, 240))
-            }, LinearLayout.LayoutParams(-1, dp(1)))
+            titleSuggestions.addView(cell, ViewGroup.MarginLayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(dp(3), dp(2), dp(3), dp(2))
+            })
         }
     }
 
@@ -345,6 +440,11 @@ class QuickNoteActivity : Activity() {
             selectedTitle = duplicateTitle
             titleInput.setText(duplicateTitle)
             titleInput.setSelection(titleInput.text.length)
+            titleSuggestionsExpanded = false
+            titleScroll.visibility = View.GONE
+            titleExpandButton.contentDescription = "نمایش موضوعات"
+            titleExpandButton.invalidate()
+            titleExpandButton.contentDescription = "نمایش موضوعات"
             renderTitleSuggestions(duplicateTitle)
             return
         }
@@ -361,6 +461,10 @@ class QuickNoteActivity : Activity() {
                 selectedTitle = newTitle
                 titleInput.setText(newTitle)
                 titleInput.setSelection(titleInput.text.length)
+                titleSuggestionsExpanded = false
+                titleScroll.visibility = View.GONE
+                titleExpandButton.invalidate()
+                titleExpandButton.contentDescription = "نمایش موضوعات"
                 renderTitleSuggestions(newTitle)
                 Toast.makeText(this, "عنوان جدید ثبت و انتخاب شد.", Toast.LENGTH_SHORT).show()
             }
@@ -381,61 +485,6 @@ class QuickNoteActivity : Activity() {
             .replace("\u0640", "")
             .replace("\u200c", "")
             .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
-
-    private fun showCreateTitleDialog() {
-        val titleInput = EditText(this).apply {
-            hint = "عنوان جدید را وارد کن"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            setSingleLine(true)
-            setPadding(dp(16), dp(10), dp(16), dp(10))
-        }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("ایجاد عنوان جدید")
-            .setView(titleInput)
-            .setPositiveButton("ثبت عنوان", null)
-            .setNegativeButton("انصراف", null)
-            .create()
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val newTitle = titleInput.text.toString().trim()
-                if (newTitle.isEmpty()) {
-                    titleInput.error = "عنوان را وارد کن"
-                    return@setOnClickListener
-                }
-                val duplicateTitle = loadPreviousTitles().firstOrNull {
-                    normalizeDuplicateText(it) == normalizeDuplicateText(newTitle)
-                }
-                if (duplicateTitle != null) {
-                    titleInput.error = "این عنوان از قبل وجود دارد"
-                    Toast.makeText(this, "عنوان تکراری است؛ عنوان دیگری وارد کن.", Toast.LENGTH_LONG).show()
-                    return@setOnClickListener
-                }
-                try {
-                    synchronized(NotebookStorage.lock) {
-                    val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-                    val key = "flutter.quick_note_custom_titles"
-                    val stored = prefs.getString(key, null)
-                    val customTitles = if (stored.isNullOrBlank()) JSONArray() else JSONArray(stored)
-                    customTitles.put(newTitle)
-                    if (!prefs.edit().putString(key, customTitles.toString()).commit()) {
-                        throw IllegalStateException("ذخیره عنوان انجام نشد")
-                    }
-                    selectedTitle = newTitle
-                    titleSelector.text = "عنوان: $newTitle"
-                    Toast.makeText(this, "عنوان جدید ثبت و انتخاب شد.", Toast.LENGTH_SHORT).show()
-                    dialog.dismiss()
-                    }
-                } catch (error: Exception) {
-                    Toast.makeText(
-                        this,
-                        "ثبت عنوان انجام نشد: ${error.message ?: "خطای ناشناخته"}",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
-        }
-        dialog.show()
-    }
 
     private fun normalizeDuplicateText(value: String): String =
         value.trim()
@@ -526,9 +575,20 @@ class QuickNoteActivity : Activity() {
         } catch (_: Exception) {
             emptyList()
         }
-        return (noteTitles + customTitles)
-            .distinctBy { it.lowercase(Locale.ROOT) }
-            .sortedBy { it.lowercase(Locale.ROOT) }
+        // Rank topics by how often they have actually been used in saved notes.
+        // Custom topics remain available even before their first use.
+        val usageCounts = noteTitles
+            .groupingBy { normalizeTitleSearch(it) }
+            .eachCount()
+        val combined = (noteTitles + customTitles)
+            .distinctBy { normalizeTitleSearch(it) }
+        return combined.withIndex()
+            .sortedWith(
+                compareByDescending<IndexedValue<String>> {
+                    usageCounts[normalizeTitleSearch(it.value)] ?: 0
+                }.thenBy { it.index }
+            )
+            .map { it.value }
     }
 
     /**
@@ -655,6 +715,119 @@ class QuickNoteActivity : Activity() {
             // than silently dropping either the old note or the new entry.
             previousBody + separator + newEntry
         }
+    }
+
+    /**
+     * A compact, content-sized wrapping layout for topic chips.
+     * Each child keeps its measured text width and moves to the next row
+     * only when the remaining horizontal space is insufficient.
+     */
+    private class FlowLayout(context: Context) : ViewGroup(context) {
+        private val rows = mutableListOf<MutableList<View>>()
+        private val rowHeights = mutableListOf<Int>()
+
+        // Topic chips must be anchored to the right edge regardless of the
+        // ScrollView's inherited/resolved layout direction.
+        var alignRowsToRight: Boolean = true
+
+        override fun generateDefaultLayoutParams(): ViewGroup.LayoutParams =
+            MarginLayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+
+        override fun generateLayoutParams(attrs: android.util.AttributeSet): ViewGroup.LayoutParams =
+            MarginLayoutParams(context, attrs)
+
+        override fun generateLayoutParams(p: ViewGroup.LayoutParams): ViewGroup.LayoutParams =
+            if (p is MarginLayoutParams) MarginLayoutParams(p) else MarginLayoutParams(p)
+
+        override fun checkLayoutParams(p: ViewGroup.LayoutParams): Boolean =
+            p is MarginLayoutParams
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            rows.clear()
+            rowHeights.clear()
+            val widthMode = MeasureSpec.getMode(widthMeasureSpec)
+            val measuredWidth = MeasureSpec.getSize(widthMeasureSpec)
+            val availableWidth = (measuredWidth - paddingLeft - paddingRight).coerceAtLeast(0)
+            var currentRow = mutableListOf<View>()
+            var currentWidth = 0
+            var currentHeight = 0
+            var totalHeight = paddingTop + paddingBottom
+
+            for (index in 0 until childCount) {
+                val child = getChildAt(index)
+                if (child.visibility == View.GONE) continue
+                val lp = child.layoutParams as MarginLayoutParams
+                val childWidthSpec = getChildMeasureSpec(
+                    widthMeasureSpec,
+                    paddingLeft + paddingRight + lp.leftMargin + lp.rightMargin,
+                    lp.width
+                )
+                val childHeightSpec = getChildMeasureSpec(
+                    heightMeasureSpec,
+                    paddingTop + paddingBottom + lp.topMargin + lp.bottomMargin,
+                    lp.height
+                )
+                child.measure(childWidthSpec, childHeightSpec)
+                val childWidth = child.measuredWidth + lp.leftMargin + lp.rightMargin
+                val childHeight = child.measuredHeight + lp.topMargin + lp.bottomMargin
+
+                if (currentRow.isNotEmpty() && currentWidth + childWidth > availableWidth) {
+                    rows.add(currentRow)
+                    rowHeights.add(currentHeight)
+                    totalHeight += currentHeight
+                    currentRow = mutableListOf()
+                    currentWidth = 0
+                    currentHeight = 0
+                }
+                currentRow.add(child)
+                currentWidth += childWidth
+                currentHeight = maxOf(currentHeight, childHeight)
+            }
+
+            if (currentRow.isNotEmpty()) {
+                rows.add(currentRow)
+                rowHeights.add(currentHeight)
+                totalHeight += currentHeight
+            }
+            if (rows.size > 1) totalHeight += (rows.size - 1) * dp(2)
+            val desiredWidth = if (widthMode == MeasureSpec.UNSPECIFIED) {
+                rows.maxOfOrNull { row ->
+                    row.sumOf { child ->
+                        val lp = child.layoutParams as MarginLayoutParams
+                        child.measuredWidth + lp.leftMargin + lp.rightMargin
+                    }
+                } ?: 0
+            } else measuredWidth
+            setMeasuredDimension(
+                resolveSize(desiredWidth + paddingLeft + paddingRight, widthMeasureSpec),
+                resolveSize(totalHeight, heightMeasureSpec)
+            )
+        }
+
+        override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+            val rtl = alignRowsToRight
+            var y = paddingTop
+            rows.forEachIndexed { rowIndex, row ->
+                val rowHeight = rowHeights[rowIndex]
+                var x = if (rtl) width - paddingRight else paddingLeft
+                row.forEach { child ->
+                    val lp = child.layoutParams as MarginLayoutParams
+                    if (rtl) {
+                        x -= lp.rightMargin + child.measuredWidth
+                        child.layout(x, y + lp.topMargin, x + child.measuredWidth, y + lp.topMargin + child.measuredHeight)
+                        x -= lp.leftMargin
+                    } else {
+                        x += lp.leftMargin
+                        child.layout(x, y + lp.topMargin, x + child.measuredWidth, y + lp.topMargin + child.measuredHeight)
+                        x += child.measuredWidth + lp.rightMargin
+                    }
+                }
+                y += rowHeight + dp(2)
+            }
+        }
+
+        private fun dp(value: Int): Int =
+            (value * resources.displayMetrics.density).toInt()
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()

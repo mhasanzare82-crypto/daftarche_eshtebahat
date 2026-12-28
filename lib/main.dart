@@ -399,6 +399,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
   bool showPinnedOnly=false;
   bool fullCardPreview = false;
   double noteCardBackgroundOpacity = 100.0;
+  double noteCardBackgroundBlur = 0.0;
   String pageDisplayMode = 'scroll';
   bool showSmartQuoteCard = true;
   bool previousTitlePickerEnabled = true;
@@ -570,6 +571,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       final loadedBackgroundImagePath = await repository.loadAppBackgroundImagePath();
       final loadedBackgroundImageOpacity = await repository.loadAppBackgroundImageOpacity();
       final loadedNoteCardBackgroundOpacity = await repository.loadEditorBackgroundOpacity();
+      final loadedNoteCardBackgroundBlur = await repository.loadEditorBackgroundBlur();
       final loadedFullCardPreview = await repository.loadFullCardPreview();
       final loadedPageDisplayMode = await repository.loadPageDisplayMode();
       final loadedSmartQuoteCardEnabled = await repository.loadSmartQuoteCardEnabled();
@@ -587,6 +589,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
       pinnedFolderIds.addAll(loadedPinnedFolderIds);
       fullCardPreview = loadedFullCardPreview;
       noteCardBackgroundOpacity = loadedNoteCardBackgroundOpacity.clamp(0.0, 100.0).toDouble();
+      noteCardBackgroundBlur = loadedNoteCardBackgroundBlur.clamp(0.0, 100.0).toDouble();
       pageDisplayMode = loadedPageDisplayMode;
       showSmartQuoteCard = loadedSmartQuoteCardEnabled;
       previousTitlePickerEnabled = loadedPreviousTitlePickerEnabled;
@@ -1355,7 +1358,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
         ? _defaultThemeForNewNote()
         : NoteTheme('فعلی', note.themeColor, note.themeTextColor, note.themeFontFamily);
     final initialTheme = selected;
-    final result=await Navigator.push<Note>(context,MaterialPageRoute(builder:(_)=>EditorPage(note:note,searchQuery:searchQuery,themes:themes,customFonts:customFonts.keys.toList(),previousTitles:notes.map((item)=>item.title.trim()).where((value)=>value.isNotEmpty).toSet().toList(),existingNotes:List<Note>.of(notes),initialTheme:initialTheme,initialFolderId:note?.folderId??folderId??selectedFolderId,backgroundColorOverride:note == null ? null : _backgroundColorFor(note),pageDisplayMode:pageDisplayMode,previousTitlePickerEnabled:previousTitlePickerEnabled,widgetCustomTitles:widgetCustomTitles,onAutoSave:(draft) async { if(!mounted)return; setState(() { final i=notes.indexWhere((n)=>n.id==draft.id); if(i<0){notes.add(draft);}else{notes[i]=draft;} }); await persist(); },onAppendComplete:(sourceNoteId,targetNoteId) async { if(!mounted || sourceNoteId==targetNoteId)return; setState(() { notes.removeWhere((n)=>n.id==sourceNoteId); pinnedNoteIds.remove(sourceNoteId); if(featuredNote?.id==sourceNoteId)featuredNote=null; }); await persist(); await persistPinnedNotes(); _refreshFeaturedNote(); },onMoveNote:moveNote,onDeleteNote:removeWithResult,onShowNoteMenu:(draft,onSave,onEdit,onMove,onDelete,onTheme,anchorContext)=>showNoteMenu(draft,onSave:onSave,onEdit:onEdit,onMove:onMove,onDelete:onDelete,onTheme:onTheme,anchorContext:anchorContext))));
+    final result=await Navigator.push<Note>(context,MaterialPageRoute(builder:(_)=>EditorPage(note:note,searchQuery:searchQuery,themes:themes,customFonts:customFonts.keys.toList(),previousTitles:notes.map((item)=>item.title.trim()).where((value)=>value.isNotEmpty).toSet().toList(),existingNotes:List<Note>.of(notes),initialTheme:initialTheme,initialFolderId:note?.folderId??folderId??selectedFolderId,backgroundColorOverride:note == null ? null : _backgroundColorFor(note),pageDisplayMode:pageDisplayMode,previousTitlePickerEnabled:previousTitlePickerEnabled,widgetCustomTitles:widgetCustomTitles,onBackgroundOpacityChanged:(value){if(mounted)setState(()=>noteCardBackgroundOpacity=value);},onAutoSave:(draft) async { if(!mounted)return; setState(() { final i=notes.indexWhere((n)=>n.id==draft.id); if(i<0){notes.add(draft);}else{notes[i]=draft;} }); await persist(); },onAppendComplete:(sourceNoteId,targetNoteId) async { if(!mounted || sourceNoteId==targetNoteId)return; setState(() { notes.removeWhere((n)=>n.id==sourceNoteId); pinnedNoteIds.remove(sourceNoteId); if(featuredNote?.id==sourceNoteId)featuredNote=null; }); await persist(); await persistPinnedNotes(); _refreshFeaturedNote(); },onMoveNote:moveNote,onDeleteNote:removeWithResult,onShowNoteMenu:(draft,onSave,onEdit,onMove,onDelete,onTheme,anchorContext)=>showNoteMenu(draft,onSave:onSave,onEdit:onEdit,onMove:onMove,onDelete:onDelete,onTheme:onTheme,anchorContext:anchorContext))));
     if(result==null){_refreshFeaturedNote();return;}
     setState(() { final i=notes.indexWhere((n)=>n.id==result.id); if(i<0){notes.add(result);}else{notes[i]=result;} if(featuredNote?.id==result.id)featuredNote=result; });
     await persist();
@@ -2981,20 +2984,32 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                   color: selected
                       ? Theme.of(context).colorScheme.primaryContainer
                       : n.backgroundImagePath == null ? Color(backgroundColor) : null,
-                  image: n.backgroundImagePath != null && File(n.backgroundImagePath!).existsSync()
-                      ? DecorationImage(
-                          image: FileImage(File(n.backgroundImagePath!)),
-                          fit: BoxFit.cover,
-                          colorFilter: ColorFilter.mode(
-                            Colors.white.withValues(
-                              alpha: (noteCardBackgroundOpacity / 100).clamp(0.0, 1.0).toDouble(),
-                            ),
-                            BlendMode.modulate,
-                          ),
-                        )
-                      : null,
+
                 ),
-                child: Listener(
+                child: Stack(
+                  fit: StackFit.passthrough,
+                  children: [
+                    if (n.backgroundImagePath != null && File(n.backgroundImagePath!).existsSync())
+                      Positioned.fill(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: ImageFiltered(
+                            imageFilter: ui.ImageFilter.blur(
+                              sigmaX: noteCardBackgroundBlur * 0.24,
+                              sigmaY: noteCardBackgroundBlur * 0.24,
+                            ),
+                            child: Opacity(
+                              opacity: (noteCardBackgroundOpacity / 100).clamp(0.0, 1.0).toDouble(),
+                              child: Image.file(
+                                File(n.backgroundImagePath!),
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    Listener(
                   onPointerDown: (_) {
                     if (!_selectionMode) _startNoteHold(n);
                   },
@@ -3210,6 +3225,8 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
+                    ),
+                  ],
                 ),
               ),
             );
@@ -3444,7 +3461,8 @@ class EditorPage extends StatefulWidget {
   final int? backgroundColorOverride;
   final String pageDisplayMode;
   final bool previousTitlePickerEnabled;
-  const EditorPage({super.key,this.note,this.searchQuery,required this.themes,required this.customFonts,required this.previousTitles,required this.widgetCustomTitles,required this.existingNotes,required this.initialTheme,required this.onAutoSave,required this.onAppendComplete,required this.onMoveNote,required this.onDeleteNote,required this.onShowNoteMenu, this.initialFolderId, this.backgroundColorOverride, this.pageDisplayMode = 'scroll', this.previousTitlePickerEnabled = true});
+  final ValueChanged<double>? onBackgroundOpacityChanged;
+  const EditorPage({super.key,this.note,this.searchQuery,required this.themes,required this.customFonts,required this.previousTitles,required this.widgetCustomTitles,required this.existingNotes,required this.initialTheme,required this.onAutoSave,required this.onAppendComplete,required this.onMoveNote,required this.onDeleteNote,required this.onShowNoteMenu, this.initialFolderId, this.backgroundColorOverride, this.pageDisplayMode = 'scroll', this.previousTitlePickerEnabled = true, this.onBackgroundOpacityChanged});
   @override
   State<EditorPage> createState()=>_EditorPageState();
 }
@@ -3702,7 +3720,7 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                                 editorBackgroundOpacity = value;
                                 // Keep note-card background rendering in sync with
                                 // the opacity currently applied inside the editor.
-                                noteCardBackgroundOpacity = value;
+                                widget.onBackgroundOpacityChanged?.call(value);
                               });
                             }
                           },
@@ -5509,6 +5527,7 @@ class DrawingPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant DrawingPainter oldDelegate) => true;
 }
-// CI trigger: build the latest integrated editor and note-card changes.
+// CI trigger: build the latest integrated editor and note-card changes on the combined feature branch.
+// Android release build requested for the combined three-feature integration.
 
 // CI trigger: build the rounded bottom action buttons.
