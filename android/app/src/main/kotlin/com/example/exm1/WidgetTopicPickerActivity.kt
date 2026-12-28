@@ -200,14 +200,13 @@ class WidgetTopicPickerActivity : Activity() {
                 normalizeTopicTitle(it.firstOrNull()?.optString("title").orEmpty().ifBlank { "بدون موضوع" }) in popularKeys
             }
             .sortedWith(alphabetical)
-        val rankedTopics = popularTopics + remainingTopics
-        if (rankedTopics.isEmpty()) return
+        if (popularTopics.isEmpty() && remainingTopics.isEmpty()) return
 
         val grid = AdaptiveTopicFlowLayout(this).apply {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(dp(4), dp(5), dp(4), dp(5))
         }
-        rankedTopics.forEach { topicNotes ->
+        fun addTopicChip(topicNotes: MutableList<JSONObject>) {
             val selectedNote = topicNotes.firstOrNull {
                 it.optString("body").isNotBlank()
             } ?: topicNotes.first()
@@ -236,17 +235,38 @@ class WidgetTopicPickerActivity : Activity() {
                             this@WidgetTopicPickerActivity,
                             selectedNote.optString("id")
                         )
-                    ) {
-                        finish()
-                    }
+                    ) finish()
                 }
             }
             grid.addView(chip, ViewGroup.MarginLayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                setMargins(dp(3), dp(2), dp(3), dp(2))
-            })
+            ).apply { setMargins(dp(3), dp(2), dp(3), dp(2)) })
+        }
+        fun addLetterHeader(letter: String) {
+            val header = TextView(this).apply {
+                text = letter
+                textSize = 14f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+                textDirection = View.TEXT_DIRECTION_RTL
+                setTextColor(Color.rgb(55, 75, 96))
+                setPadding(dp(8), dp(5), dp(8), dp(3))
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+            }
+            grid.addView(header, ViewGroup.MarginLayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(2), dp(7), dp(2), dp(1)) })
+        }
+
+        popularTopics.forEach(::addTopicChip)
+        val letterGroups = remainingTopics.groupBy { topic ->
+            topic.firstOrNull()?.optString("title").orEmpty().trim()
+                .firstOrNull()?.toString() ?: "#"
+        }.toSortedMap(persianCollator)
+        letterGroups.forEach { (letter, topics) ->
+            addLetterHeader(letter)
+            topics.forEach(::addTopicChip)
         }
         listContainer.addView(grid, matchWrap())
     }
