@@ -3,11 +3,13 @@ package com.example.exm1
 import android.app.Activity
 import android.content.Context
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -157,7 +159,7 @@ class WidgetTopicPickerActivity : Activity() {
                 }
             }
         } else {
-            matching.forEach { addNoteRow(it, false) }
+            addAdaptiveTopicGrid(matching)
         }
         if (listContainer.childCount == 0) {
             val empty = TextView(this).apply {
@@ -170,6 +172,77 @@ class WidgetTopicPickerActivity : Activity() {
             listContainer.addView(empty, matchWrap())
         }
     }
+
+    private fun addAdaptiveTopicGrid(matching: List<JSONObject>) {
+        // Group duplicate titles into one selectable topic and rank topics by
+        // their actual occurrence count, preserving notebook order for ties.
+        val grouped = linkedMapOf<String, MutableList<JSONObject>>()
+        matching.forEach { note ->
+            val title = note.optString("title").trim().ifBlank { "بدون موضوع" }
+            val key = normalizeTopicTitle(title)
+            grouped.getOrPut(key) { mutableListOf() }.add(note)
+        }
+
+        val rankedTopics = grouped.values.sortedByDescending { it.size }
+        if (rankedTopics.isEmpty()) return
+
+        val grid = AdaptiveTopicFlowLayout(this).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(4), dp(5), dp(4), dp(5))
+        }
+        rankedTopics.forEach { topicNotes ->
+            val selectedNote = topicNotes.firstOrNull {
+                it.optString("body").isNotBlank()
+            } ?: topicNotes.first()
+            val title = selectedNote.optString("title").trim().ifBlank { "بدون موضوع" }
+            val count = topicNotes.size
+            val chip = TextView(this).apply {
+                text = if (count > 1) "$title  ($count)" else title
+                textSize = 13f
+                gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+                textDirection = View.TEXT_DIRECTION_RTL
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextColor(Color.rgb(40, 48, 58))
+                setPadding(dp(9), dp(2), dp(9), dp(2))
+                minHeight = dp(30)
+                maxWidth = resources.displayMetrics.widthPixels - dp(64)
+                background = GradientDrawable().apply {
+                    setColor(Color.WHITE)
+                    setCornerRadius(dp(7).toFloat())
+                    setStroke(dp(1), Color.rgb(220, 225, 231))
+                }
+                setOnClickListener {
+                    if (NotebookWidgetProvider.showSpecificTopic(
+                            this@WidgetTopicPickerActivity,
+                            selectedNote.optString("id")
+                        )
+                    ) {
+                        finish()
+                    }
+                }
+            }
+            grid.addView(chip, ViewGroup.MarginLayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(dp(3), dp(2), dp(3), dp(2))
+            })
+        }
+        listContainer.addView(grid, matchWrap())
+    }
+
+    private fun normalizeTopicTitle(value: String): String =
+        value.trim()
+            .lowercase(java.util.Locale.ROOT)
+            .replace('ي', 'ی')
+            .replace('ك', 'ک')
+            .replace("\\u0640", "")
+            .replace("\\u200c", "")
+            .replace(Regex("[\\\\u064B-\\\\u065F\\\\u0670]"), "")
+            .replace(Regex("\\\\s+"), " ")
 
     private fun addFolderHeader(id: String, name: String, count: Int) {
         val header = TextView(this).apply {
@@ -219,4 +292,95 @@ class WidgetTopicPickerActivity : Activity() {
     } else {
         LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(height))
     }
+}
+private class AdaptiveTopicFlowLayout(context: Context) : ViewGroup(context) {
+    private val rows = mutableListOf<MutableList<View>>()
+    private val rowHeights = mutableListOf<Int>()
+
+    override fun generateDefaultLayoutParams(): ViewGroup.LayoutParams =
+        MarginLayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+
+    override fun generateLayoutParams(attrs: android.util.AttributeSet): ViewGroup.LayoutParams =
+        MarginLayoutParams(context, attrs)
+
+    override fun generateLayoutParams(params: ViewGroup.LayoutParams): ViewGroup.LayoutParams =
+        MarginLayoutParams(params)
+
+    override fun checkLayoutParams(params: ViewGroup.LayoutParams): Boolean =
+        params is MarginLayoutParams
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        rows.clear()
+        rowHeights.clear()
+        val measuredWidth = MeasureSpec.getSize(widthMeasureSpec)
+        val availableWidth = (measuredWidth - paddingLeft - paddingRight).coerceAtLeast(0)
+        var row = mutableListOf<View>()
+        var rowWidth = 0
+        var rowHeight = 0
+        var totalHeight = paddingTop + paddingBottom
+
+        for (index in 0 until childCount) {
+            val child = getChildAt(index)
+            if (child.visibility == View.GONE) continue
+            val params = child.layoutParams as MarginLayoutParams
+            val childWidthSpec = getChildMeasureSpec(
+                widthMeasureSpec,
+                paddingLeft + paddingRight + params.leftMargin + params.rightMargin,
+                params.width
+            )
+            val childHeightSpec = getChildMeasureSpec(
+                heightMeasureSpec,
+                paddingTop + paddingBottom + params.topMargin + params.bottomMargin,
+                params.height
+            )
+            child.measure(childWidthSpec, childHeightSpec)
+            val childWidth = child.measuredWidth + params.leftMargin + params.rightMargin
+            val childHeight = child.measuredHeight + params.topMargin + params.bottomMargin
+
+            if (row.isNotEmpty() && rowWidth + childWidth > availableWidth) {
+                rows.add(row)
+                rowHeights.add(rowHeight)
+                totalHeight += rowHeight
+                row = mutableListOf()
+                rowWidth = 0
+                rowHeight = 0
+            }
+            row.add(child)
+            rowWidth += childWidth
+            rowHeight = maxOf(rowHeight, childHeight)
+        }
+
+        if (row.isNotEmpty()) {
+            rows.add(row)
+            rowHeights.add(rowHeight)
+            totalHeight += rowHeight
+        }
+        if (rows.size > 1) totalHeight += (rows.size - 1) * dp(2)
+        setMeasuredDimension(
+            resolveSize(measuredWidth, widthMeasureSpec),
+            resolveSize(totalHeight, heightMeasureSpec)
+        )
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        var y = paddingTop
+        rows.forEachIndexed { index, row ->
+            var x = width - paddingRight
+            row.forEach { child ->
+                val params = child.layoutParams as MarginLayoutParams
+                x -= params.rightMargin + child.measuredWidth
+                child.layout(
+                    x,
+                    y + params.topMargin,
+                    x + child.measuredWidth,
+                    y + params.topMargin + child.measuredHeight
+                )
+                x -= params.leftMargin
+            }
+            y += rowHeights[index] + dp(2)
+        }
+    }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
 }
