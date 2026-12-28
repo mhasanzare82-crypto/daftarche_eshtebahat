@@ -3003,7 +3003,7 @@ class _NotesPageState extends State<NotesPage> with WidgetsBindingObserver {
                               child: Image.file(
                                 File(n.backgroundImagePath!),
                                 fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                                errorBuilder: (_, _, _) => const SizedBox.shrink(),
                               ),
                             ),
                           ),
