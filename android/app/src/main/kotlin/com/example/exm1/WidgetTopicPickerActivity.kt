@@ -239,10 +239,10 @@ class WidgetTopicPickerActivity : Activity() {
             .lowercase(java.util.Locale.ROOT)
             .replace('ي', 'ی')
             .replace('ك', 'ک')
-            .replace("\\u0640", "")
-            .replace("\\u200c", "")
-            .replace(Regex("[\\\\u064B-\\\\u065F\\\\u0670]"), "")
-            .replace(Regex("\\\\s+"), " ")
+            .replace("\u0640", "")
+            .replace("\u200c", "")
+            .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
+            .replace(Regex("\\s+"), " ")
 
     private fun addFolderHeader(id: String, name: String, count: Int) {
         val header = TextView(this).apply {
