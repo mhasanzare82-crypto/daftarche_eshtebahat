@@ -18,6 +18,8 @@ import android.widget.Switch
 import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.Collator
+import java.util.Locale
 
 class WidgetTopicPickerActivity : Activity() {
     private val prefs by lazy {
@@ -183,7 +185,22 @@ class WidgetTopicPickerActivity : Activity() {
             grouped.getOrPut(key) { mutableListOf() }.add(note)
         }
 
-        val rankedTopics = grouped.values.sortedByDescending { it.size }
+        val persianCollator = Collator.getInstance(Locale("fa"))
+        val alphabetical = compareBy<MutableList<JSONObject>, String>(persianCollator) {
+            it.firstOrNull()?.optString("title").orEmpty().ifBlank { "بدون موضوع" }
+        }
+        val popularTopics = grouped.values
+            .sortedWith(compareByDescending<MutableList<JSONObject>> { it.size }.then(alphabetical))
+            .take(5)
+        val popularKeys = popularTopics.map {
+            normalizeTopicTitle(it.firstOrNull()?.optString("title").orEmpty().ifBlank { "بدون موضوع" })
+        }.toSet()
+        val remainingTopics = grouped.values
+            .filterNot {
+                normalizeTopicTitle(it.firstOrNull()?.optString("title").orEmpty().ifBlank { "بدون موضوع" }) in popularKeys
+            }
+            .sortedWith(alphabetical)
+        val rankedTopics = popularTopics + remainingTopics
         if (rankedTopics.isEmpty()) return
 
         val grid = AdaptiveTopicFlowLayout(this).apply {
