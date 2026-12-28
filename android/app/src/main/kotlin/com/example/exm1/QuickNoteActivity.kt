@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.content.Context
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.text.InputType
 import android.widget.Button
 import android.widget.EditText
@@ -26,7 +27,10 @@ class QuickNoteActivity : Activity() {
     private lateinit var editor: EditText
     private lateinit var titleInput: EditText
     private lateinit var titleSuggestions: LinearLayout
-    private lateinit var createTitleButton: Button
+    private lateinit var titleScroll: android.widget.ScrollView
+    private lateinit var createTitleButton: TextView
+    private lateinit var titleExpandButton: TextView
+    private var titleSuggestionsExpanded = false
     private var selectedTitle: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,43 +51,76 @@ class QuickNoteActivity : Activity() {
         val titleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(6), dp(3), dp(6), dp(3))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                setCornerRadius(dp(10).toFloat())
+                setStroke(dp(1), Color.rgb(220, 225, 231))
+            }
         }
         titleInput = EditText(this).apply {
             hint = "انتخاب یا ایجاد عنوان (اختیاری)"
             textSize = 15f
             isSingleLine = true
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setPadding(dp(10), dp(8), dp(10), dp(8))
             setTextColor(Color.rgb(35, 43, 52))
             setHintTextColor(Color.GRAY)
-            setBackgroundColor(Color.WHITE)
+            setBackgroundColor(Color.TRANSPARENT)
+            textDirection = View.TEXT_DIRECTION_RTL
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
         }
-        createTitleButton = Button(this).apply {
+        createTitleButton = TextView(this).apply {
             text = "+"
-            textSize = 22f
-            isAllCaps = false
-            visibility = View.GONE
+            textSize = 21f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(45, 105, 165))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.rgb(235, 243, 251))
+                setStroke(dp(1), Color.rgb(190, 211, 232))
+            }
+            contentDescription = "ایجاد موضوع جدید"
             setOnClickListener { createAndSelectTypedTitle() }
         }
-        titleRow.addView(titleInput, LinearLayout.LayoutParams(0, dp(52), 1f))
-        titleRow.addView(createTitleButton, LinearLayout.LayoutParams(dp(52), dp(52)).apply {
-            marginStart = dp(6)
-        })
-        root.addView(titleRow, LinearLayout.LayoutParams(-1, dp(52)).apply {
+        titleExpandButton = TextView(this).apply {
+            text = "⌄"
+            textSize = 23f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(70, 80, 92))
+            contentDescription = "نمایش موضوعات"
+            setOnClickListener {
+                titleSuggestionsExpanded = !titleSuggestionsExpanded
+                text = if (titleSuggestionsExpanded) "⌃" else "⌄"
+                contentDescription = if (titleSuggestionsExpanded) "بستن فهرست موضوعات" else "نمایش موضوعات"
+                titleScroll.visibility = if (titleSuggestionsExpanded) View.VISIBLE else View.GONE
+                renderTitleSuggestions(titleInput.text.toString())
+            }
+        }
+        titleRow.addView(createTitleButton, LinearLayout.LayoutParams(dp(34), dp(34)))
+        titleRow.addView(titleExpandButton, LinearLayout.LayoutParams(dp(36), dp(40)))
+        titleRow.addView(titleInput, LinearLayout.LayoutParams(0, dp(46), 1f))
+        root.addView(titleRow, LinearLayout.LayoutParams(-1, dp(54)).apply {
             topMargin = dp(12)
         })
 
-        val titleScroll = android.widget.ScrollView(this).apply {
+        titleScroll = android.widget.ScrollView(this).apply {
             isFillViewport = false
+            visibility = View.GONE
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                setCornerRadius(dp(8).toFloat())
+                setStroke(dp(1), Color.rgb(230, 233, 237))
+            }
         }
         titleSuggestions = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.WHITE)
         }
         titleScroll.addView(titleSuggestions)
-        root.addView(titleScroll, LinearLayout.LayoutParams(-1, dp(132)).apply {
-            topMargin = dp(4)
+        root.addView(titleScroll, LinearLayout.LayoutParams(-1, dp(300)).apply {
+            topMargin = dp(5)
         })
         titleInput.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -93,6 +130,12 @@ class QuickNoteActivity : Activity() {
                     normalizeTitleSearch(it) == normalizeTitleSearch(query)
                 }
                 selectedTitle = exact
+                if (query.isNotBlank()) {
+                    titleSuggestionsExpanded = true
+                    titleExpandButton.text = "⌃"
+                    titleExpandButton.contentDescription = "بستن فهرست موضوعات"
+                    titleScroll.visibility = View.VISIBLE
+                }
                 renderTitleSuggestions(query)
             }
             override fun afterTextChanged(s: android.text.Editable?) = Unit
@@ -279,11 +322,10 @@ class QuickNoteActivity : Activity() {
     private fun renderTitleSuggestions(rawQuery: String) {
         if (!::titleSuggestions.isInitialized) return
         titleSuggestions.removeAllViews()
+        if (!titleSuggestionsExpanded) return
         val query = normalizeTitleSearch(rawQuery)
         val titles = loadPreviousTitles()
-        val matches = titles.filter { query.isBlank() || normalizeTitleSearch(it).contains(query) }
-        val exactMatch = titles.firstOrNull { normalizeTitleSearch(it) == query && query.isNotBlank() }
-        createTitleButton.visibility = if (query.isNotBlank() && exactMatch == null) View.VISIBLE else View.GONE
+        val matches = titles.filter { query.isBlank() || normalizeTitleSearch(it).contains(query) }.take(10)
 
         if (matches.isEmpty()) {
             if (query.isNotBlank()) {
@@ -321,6 +363,10 @@ class QuickNoteActivity : Activity() {
                     selectedTitle = title
                     titleInput.setText(title)
                     titleInput.setSelection(titleInput.text.length)
+                    titleSuggestionsExpanded = false
+                    titleScroll.visibility = View.GONE
+                    titleExpandButton.text = "⌄"
+                    titleExpandButton.contentDescription = "نمایش موضوعات"
                     renderTitleSuggestions(title)
                     Toast.makeText(this@QuickNoteActivity, "عنوان انتخاب شد.", Toast.LENGTH_SHORT).show()
                 }
@@ -345,6 +391,10 @@ class QuickNoteActivity : Activity() {
             selectedTitle = duplicateTitle
             titleInput.setText(duplicateTitle)
             titleInput.setSelection(titleInput.text.length)
+            titleSuggestionsExpanded = false
+            titleScroll.visibility = View.GONE
+            titleExpandButton.text = "⌄"
+            titleExpandButton.contentDescription = "نمایش موضوعات"
             renderTitleSuggestions(duplicateTitle)
             return
         }
@@ -361,6 +411,10 @@ class QuickNoteActivity : Activity() {
                 selectedTitle = newTitle
                 titleInput.setText(newTitle)
                 titleInput.setSelection(titleInput.text.length)
+                titleSuggestionsExpanded = false
+                titleScroll.visibility = View.GONE
+                titleExpandButton.text = "⌄"
+                titleExpandButton.contentDescription = "نمایش موضوعات"
                 renderTitleSuggestions(newTitle)
                 Toast.makeText(this, "عنوان جدید ثبت و انتخاب شد.", Toast.LENGTH_SHORT).show()
             }
