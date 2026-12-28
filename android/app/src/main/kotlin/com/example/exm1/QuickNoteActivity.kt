@@ -589,7 +589,6 @@ class QuickNoteActivity : Activity() {
                 }.thenBy { it.index }
             )
             .map { it.value }
-            .sortedBy { it.lowercase(Locale.ROOT) }
     }
 
     /**
@@ -727,6 +726,10 @@ class QuickNoteActivity : Activity() {
         private val rows = mutableListOf<MutableList<View>>()
         private val rowHeights = mutableListOf<Int>()
 
+        // Topic chips must be anchored to the right edge regardless of the
+        // ScrollView's inherited/resolved layout direction.
+        var alignRowsToRight: Boolean = true
+
         override fun generateDefaultLayoutParams(): ViewGroup.LayoutParams =
             MarginLayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
 
@@ -802,7 +805,7 @@ class QuickNoteActivity : Activity() {
         }
 
         override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-            val rtl = layoutDirection == View.LAYOUT_DIRECTION_RTL
+            val rtl = alignRowsToRight
             var y = paddingTop
             rows.forEachIndexed { rowIndex, row ->
                 val rowHeight = rowHeights[rowIndex]
