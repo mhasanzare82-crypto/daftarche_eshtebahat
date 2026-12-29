@@ -47,11 +47,44 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
   final Set<String> _expanded = <String>{};
   final Set<String> _selectedIds = <String>{};
   String? _selectionGroup;
+  final Set<String> _specialSelectionModes = <String>{};
+  final Map<String, Set<String>> _specialSelectedIds = <String, Set<String>>{};
   Timer? _topicPressTimer;
   Offset? _topicPressOrigin;
   bool _longPressTriggered = false;
 
+  Set<String> _selectedFor(String group) =>
+      _specialSelectedIds[group] ?? (_selectionGroup == group ? _selectedIds : <String>{});
+
+  void _toggleSpecialSelection(String group) {
+    setState(() {
+      if (_specialSelectionModes.contains(group)) {
+        _specialSelectionModes.remove(group);
+        _specialSelectedIds.remove(group);
+      } else {
+        _specialSelectionModes.add(group);
+        _specialSelectedIds[group] = <String>{};
+      }
+    });
+  }
+
+  void _toggleSpecialTopic(String group, Note note) {
+    setState(() {
+      final selected = _specialSelectedIds.putIfAbsent(group, () => <String>{});
+      if (!selected.add(note.id)) selected.remove(note.id);
+    });
+  }
+
+  void _clearSpecialSelection(String group) {
+    setState(() => _specialSelectedIds[group]?.clear());
+  }
+
+  void _selectAllSpecial(String group, List<Note> notes) {
+    setState(() => _specialSelectedIds[group] = notes.map((note) => note.id).toSet());
+  }
+
   void _startTopicPress(String group, Note note, PointerDownEvent event) {
+    if (_specialSelectionModes.contains(group)) return;
     _topicPressTimer?.cancel();
     _topicPressOrigin = event.position;
     _longPressTriggered = false;
@@ -121,8 +154,9 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
     });
   }
 
-  Future<void> _moveSelected(List<Note> groupNotes) async {
-    final selected = groupNotes.where((note) => _selectedIds.contains(note.id)).toList();
+  Future<void> _moveSelected(List<Note> groupNotes, {String? specialGroup}) async {
+    final selectedIds = specialGroup == null ? _selectedIds : _specialSelectedIds[specialGroup] ?? <String>{};
+    final selected = groupNotes.where((note) => selectedIds.contains(note.id)).toList();
     if (selected.isEmpty) return;
 
     final destination = await showDialog<String?>(
@@ -161,11 +195,20 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
 
     if (destination == null) return;
     await widget.onMoveTopics(selected, destination.isEmpty ? null : destination);
-    if (mounted) _clearSelection();
+    if (mounted) {
+      if (specialGroup == null) {
+        _clearSelection();
+      } else {
+        setState(() {
+          _specialSelectedIds[specialGroup]?.clear();
+        });
+      }
+    }
   }
 
-  Future<void> _deleteSelected(List<Note> groupNotes) async {
-    final selected = groupNotes.where((note) => _selectedIds.contains(note.id)).toList();
+  Future<void> _deleteSelected(List<Note> groupNotes, {String? specialGroup}) async {
+    final selectedIds = specialGroup == null ? _selectedIds : _specialSelectedIds[specialGroup] ?? <String>{};
+    final selected = groupNotes.where((note) => selectedIds.contains(note.id)).toList();
     if (selected.isEmpty) return;
 
     final confirmed = await showDialog<bool>(
@@ -193,7 +236,15 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
 
     if (confirmed != true) return;
     await widget.onDeleteTopics(selected);
-    if (mounted) _clearSelection();
+    if (mounted) {
+      if (specialGroup == null) {
+        _clearSelection();
+      } else {
+        setState(() {
+          _specialSelectedIds[specialGroup]?.clear();
+        });
+      }
+    }
   }
 
   @override
@@ -327,9 +378,10 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
     bool isNoTopic = false,
     NoteFolder? folder,
   }) {
-    final expanded = _expanded.contains(group);
-    final selectedCount = notes.where((note) => _selectedIds.contains(note.id)).length;
-    final selecting = _selectionGroup == group && _selectedIds.isNotEmpty;
+    final specialSelecting = _specialSelectionModes.contains(group);
+    final expanded = _expanded.contains(group) || specialSelecting;
+    final selectedCount = _selectedFor(group).length;
+    final selecting = specialSelecting || (_selectionGroup == group && _selectedIds.isNotEmpty);
 
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 4),
@@ -348,12 +400,16 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
             title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
             subtitle: Text('${notes.length} موضوع'),
             onTap: isAll
-                ? widget.onOpenAll
+                ? (specialSelecting ? null : widget.onOpenAll)
                 : isNoTopic
-                    ? widget.onOpenNoTopic
+                    ? (specialSelecting ? null : widget.onOpenNoTopic)
                     : () => _toggleFolder(group),
             trailing: (isAll || isNoTopic)
-                ? null
+                ? IconButton(
+                    tooltip: specialSelecting ? 'پایان انتخاب گروهی' : 'انتخاب گروهی موضوعات',
+                    onPressed: () => _toggleSpecialSelection(group),
+                    icon: Icon(specialSelecting ? Icons.check_box : Icons.checklist_rtl),
+                  )
                 : isUnfiled
                     ? IconButton(
                         tooltip: 'ایجاد موضوع بدون پوشه',
@@ -364,7 +420,48 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
           ),
           if (expanded) ...[
             const Divider(height: 1, indent: 16),
-            if (selecting)
+            if (specialSelecting)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Text('$selectedCount موضوع انتخاب شده'),
+                        const Spacer(),
+                        TextButton(
+                          onPressed: () => _selectAllSpecial(group, notes),
+                          child: const Text('انتخاب همه', style: TextStyle(fontSize: 12)),
+                        ),
+                        TextButton(
+                          onPressed: () => _clearSpecialSelection(group),
+                          child: const Text('لغو انتخاب', style: TextStyle(fontSize: 12)),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: selectedCount == 0 ? null : () => _moveSelected(notes, specialGroup: group),
+                            icon: const Icon(Icons.drive_file_move_outline, size: 18),
+                            label: const Text('انتقال به پوشه'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: selectedCount == 0 ? null : () => _deleteSelected(notes, specialGroup: group),
+                            icon: const Icon(Icons.delete_outline, size: 18),
+                            label: const Text('حذف گروهی'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              )
+            else if (selecting)
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
                 child: Row(
@@ -395,7 +492,7 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
                   ),
                 ),
               ),
-            ...notes.map((note) => _topicTile(group, note, notes)),
+            ...notes.map((note) => _topicTile(group, note, notes, specialSelection: specialSelecting)),
             if (!isUnfiled && !isAll && !isNoTopic)
               Align(
                 alignment: Alignment.centerRight,
@@ -411,8 +508,10 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
     );
   }
 
-  Widget _topicTile(String group, Note note, List<Note> groupNotes) {
-    final selected = _selectionGroup == group && _selectedIds.contains(note.id);
+  Widget _topicTile(String group, Note note, List<Note> groupNotes, {bool specialSelection = false}) {
+    final selected = specialSelection
+        ? (_specialSelectedIds[group]?.contains(note.id) ?? false)
+        : _selectionGroup == group && _selectedIds.contains(note.id);
     return Padding(
       padding: const EdgeInsets.only(right: 12),
       child: Listener(
@@ -456,6 +555,10 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
           style: const TextStyle(fontSize: 11),
         ),
         onTap: () {
+          if (specialSelection) {
+            _toggleSpecialTopic(group, note);
+            return;
+          }
           if (_longPressTriggered) {
             _longPressTriggered = false;
             return;
@@ -475,13 +578,13 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
             constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
             icon: const Icon(Icons.more_vert),
             onSelected: (value) {
-              if (value == 'delete_selected') _deleteSelected(groupNotes);
-              if (value == 'move_selected') _moveSelected(groupNotes);
+              if (value == 'delete_selected') _deleteSelected(groupNotes, specialGroup: specialSelection ? group : null);
+              if (value == 'move_selected') _moveSelected(groupNotes, specialGroup: specialSelection ? group : null);
               if (value == 'edit') _run(() => widget.onEditTopic(note));
               if (value == 'delete') _run(() => widget.onDeleteTopic(note));
             },
             itemBuilder: (context) => [
-              if (_selectionGroup == group && _selectedIds.isNotEmpty) ...[
+              if (specialSelection ? (_specialSelectedIds[group]?.isNotEmpty ?? false) : (_selectionGroup == group && _selectedIds.isNotEmpty)) ...[
                 _menuItem('delete_selected', 'انتقال موضوعات انتخاب‌شده به سطل زباله'),
                 _menuItem('move_selected', 'انتقال موضوعات انتخاب‌شده'),
               ],
