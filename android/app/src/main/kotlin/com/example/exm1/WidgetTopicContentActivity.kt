@@ -22,9 +22,8 @@ class WidgetTopicContentActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Transparent floating window: the topic picker remains visible behind this Activity.
         window.setBackgroundDrawableResource(android.R.color.transparent)
-        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        window.attributes = window.attributes.apply { dimAmount = 0.48f }
 
         val title = prefs.getString("smart_quote_widget_title", "موضوع") ?: "موضوع"
         val rawContent = prefs.getString("smart_quote_widget_content", "[]") ?: "[]"
