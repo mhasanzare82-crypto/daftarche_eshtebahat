@@ -400,9 +400,9 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
             title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
             subtitle: Text('${notes.length} موضوع'),
             onTap: isAll
-                ? widget.onOpenAll
+                ? (specialSelecting ? null : widget.onOpenAll)
                 : isNoTopic
-                    ? widget.onOpenNoTopic
+                    ? (specialSelecting ? null : widget.onOpenNoTopic)
                     : () => _toggleFolder(group),
             trailing: (isAll || isNoTopic)
                 ? IconButton(
