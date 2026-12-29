@@ -316,8 +316,10 @@ class WidgetTopicPickerActivity : Activity() {
                 setCornerRadius(dp(9).toFloat())
                 setStroke(dp(1), Color.rgb(215, 222, 230))
             }
-            minimumWidth = dp(112)
-            maxWidth = (resources.displayMetrics.widthPixels - dp(56)) / 2
+            layoutParams = ViewGroup.MarginLayoutParams(
+                (resources.displayMetrics.widthPixels - dp(56)) / 2,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
         }
         val header = TextView(this).apply {
             text = (if (expanded) "▾  " else "▸  ") + name + "  (" + children.size + ")"
