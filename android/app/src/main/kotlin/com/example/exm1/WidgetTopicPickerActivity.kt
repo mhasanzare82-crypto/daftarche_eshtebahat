@@ -340,9 +340,7 @@ class WidgetTopicPickerActivity : Activity() {
             setPadding(if (indented) dp(28) else dp(12), dp(10), dp(12), dp(10))
             setBackgroundColor(Color.WHITE)
             setOnClickListener {
-                if (NotebookWidgetProvider.showSpecificTopic(this@WidgetTopicPickerActivity, id)) {
-                    finish()
-                }
+                handleTopicTap(id)
             }
         }
         listContainer.addView(row, Linear(48))
