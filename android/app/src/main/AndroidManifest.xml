@@ -33,6 +33,13 @@
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
 
         <activity
+            android:name=".WidgetTopicContentActivity"
+            android:exported="false"
+            android:label="نمایش موضوع"
+            android:theme="@style/WidgetTopicFloatingTheme"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".QuickNoteActivity"
             android:exported="false"
             android:label="یادداشت سریع"
