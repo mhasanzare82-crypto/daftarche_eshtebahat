@@ -475,6 +475,8 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
           }
         },
         onLongPress: () {
+          _endTopicPress();
+          _longPressTriggered = true;
           if (group == '__all__' || group == '__no_topic__') {
             if (_selectionGroup != group) {
               setState(() {
