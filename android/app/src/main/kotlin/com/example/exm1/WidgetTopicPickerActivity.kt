@@ -180,28 +180,26 @@ class WidgetTopicPickerActivity : Activity() {
         }
 
         if (folderMode) {
+            // Folder cards use the same adaptive flow engine as topic chips.
+            val folderGrid = AdaptiveTopicFlowLayout(this).apply {
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                setPadding(dp(2), dp(5), dp(2), dp(5))
+            }
             folderNames.forEach { (folderId, folderName) ->
                 val children = matching.filter { it.optString("folderId") == folderId }
                 if (children.isEmpty()) return@forEach
-                addFolderHeader(folderId, folderName, children.size)
-                if (folderId in expandedFolders || query.isNotBlank()) {
-                    // Reuse the exact adaptive topic-grid renderer used in topic mode.
-                    addAdaptiveTopicGrid(children)
-                }
+                folderGrid.addView(createFolderCard(folderId, folderName, children))
             }
             val unfiled = matching.filter {
                 val folderId = it.optString("folderId")
                 folderId.isBlank() || folderId == "null" || !folderNames.containsKey(folderId)
             }
             if (unfiled.isNotEmpty()) {
-                addFolderHeader("__unfiled__", "بدون پوشه", unfiled.size)
-                if ("__unfiled__" in expandedFolders || query.isNotBlank()) {
-                    // Keep unfiled topics consistent with the same adaptive grid.
-                    addAdaptiveTopicGrid(unfiled)
-                }
+                folderGrid.addView(createFolderCard("__unfiled__", "بدون پوشه", unfiled))
             }
+            if (folderGrid.childCount > 0) listContainer.addView(folderGrid, matchWrap())
         } else {
-            addAdaptiveTopicGrid(matching)
+            listContainer.addView(addAdaptiveTopicGrid(matching), matchWrap())
         }
         if (listContainer.childCount == 0) {
             val empty = TextView(this).apply {
@@ -215,7 +213,7 @@ class WidgetTopicPickerActivity : Activity() {
         }
     }
 
-    private fun addAdaptiveTopicGrid(matching: List<JSONObject>) {
+    private fun addAdaptiveTopicGrid(matching: List<JSONObject>): AdaptiveTopicFlowLayout {
         // Group duplicate titles into one selectable topic and rank topics by
         // their actual occurrence count, preserving notebook order for ties.
         val grouped = linkedMapOf<String, MutableList<JSONObject>>()
@@ -240,7 +238,7 @@ class WidgetTopicPickerActivity : Activity() {
                 normalizeTopicTitle(it.firstOrNull()?.optString("title").orEmpty().ifBlank { "بدون موضوع" }) in popularKeys
             }
             .sortedWith(alphabetical)
-        if (popularTopics.isEmpty() && remainingTopics.isEmpty()) return
+        if (popularTopics.isEmpty() && remainingTopics.isEmpty()) return AdaptiveTopicFlowLayout(this)
 
         val grid = AdaptiveTopicFlowLayout(this).apply {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -304,7 +302,41 @@ class WidgetTopicPickerActivity : Activity() {
             addLetterHeader(letter)
             topics.forEach(::addTopicChip)
         }
-        listContainer.addView(grid, matchWrap())
+        return grid
+    }
+
+    private fun createFolderCard(id: String, name: String, children: List<JSONObject>): LinearLayout {
+        val expanded = id in expandedFolders || query.isNotBlank()
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                setCornerRadius(dp(9).toFloat())
+                setStroke(dp(1), Color.rgb(215, 222, 230))
+            }
+            minimumWidth = dp(112)
+            maxWidth = (resources.displayMetrics.widthPixels - dp(56)) / 2
+        }
+        val header = TextView(this).apply {
+            text = (if (expanded) "▾  " else "▸  ") + name + "  (" + children.size + ")"
+            textSize = 14f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(40, 54, 68))
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            textDirection = View.TEXT_DIRECTION_RTL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            maxLines = 3
+            setPadding(dp(5), dp(9), dp(5), dp(9))
+            setOnClickListener {
+                if (!expandedFolders.add(id)) expandedFolders.remove(id)
+                renderList()
+            }
+        }
+        card.addView(header, matchWrap())
+        if (expanded) card.addView(addAdaptiveTopicGrid(children), matchWrap())
+        return card
     }
 
     private fun normalizeTopicTitle(value: String): String =
