@@ -353,7 +353,17 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
                     ? widget.onOpenNoTopic
                     : () => _toggleFolder(group),
             trailing: (isAll || isNoTopic)
-                ? null
+                ? IconButton(
+                    tooltip: expanded
+                        ? 'بستن فهرست برای انتخاب گروهی'
+                        : 'نمایش موضوعات برای انتخاب گروهی',
+                    onPressed: () => _toggleFolder(group),
+                    icon: Icon(
+                      expanded
+                          ? Icons.checklist_rtl
+                          : Icons.library_add_check_outlined,
+                    ),
+                  )
                 : isUnfiled
                     ? IconButton(
                         tooltip: 'ایجاد موضوع بدون پوشه',
