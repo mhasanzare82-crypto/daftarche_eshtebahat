@@ -40,8 +40,9 @@ class WidgetTopicPickerActivity : Activity() {
             pendingTap = null
             pendingTopicId = null
             if (NotebookWidgetProvider.showSpecificTopic(this, noteId)) {
+                // Keep this picker Activity alive underneath the content Activity.
+                // Finishing it here would remove the topic list from the background.
                 startActivity(Intent(this, WidgetTopicContentActivity::class.java))
-                finish()
             }
             return
         }
