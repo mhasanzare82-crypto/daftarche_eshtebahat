@@ -460,7 +460,20 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
           overflow: TextOverflow.ellipsis,
         ),
         subtitle: Text(
-          note.updated.toLocal().toString().substring(0, 16),
+          () {
+            final updatedAt = note.updated.toLocal().toString().substring(0, 16);
+            final normalizedBody = note.body
+                .replaceAll(RegExp(r'<[^>]*>'), ' ')
+                .replaceAll('&nbsp;', ' ')
+                .trim();
+            final wordCount = normalizedBody.isEmpty
+                ? 0
+                : normalizedBody.split(RegExp(r'\s+')).where((word) => word.isNotEmpty).length;
+            final imageCount = note.images.length;
+            return '$updatedAt  •  $wordCount کلمه  •  $imageCount عکس';
+          }(),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontSize: 11),
         ),
         onTap: () {
