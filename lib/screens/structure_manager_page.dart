@@ -354,13 +354,24 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
                     : () => _toggleFolder(group),
             trailing: (isAll || isNoTopic)
                 ? IconButton(
-                    tooltip: expanded
-                        ? 'بستن فهرست برای انتخاب گروهی'
-                        : 'نمایش موضوعات برای انتخاب گروهی',
-                    onPressed: () => _toggleFolder(group),
+                    tooltip: _selectionGroup == group
+                        ? 'پایان انتخاب گروهی'
+                        : 'شروع انتخاب گروهی',
+                    onPressed: () {
+                      setState(() {
+                        if (_selectionGroup == group) {
+                          _selectedIds.clear();
+                          _selectionGroup = null;
+                        } else {
+                          _selectedIds.clear();
+                          _selectionGroup = group;
+                          _expanded.add(group);
+                        }
+                      });
+                    },
                     icon: Icon(
-                      expanded
-                          ? Icons.checklist_rtl
+                      _selectionGroup == group
+                          ? Icons.checklist
                           : Icons.library_add_check_outlined,
                     ),
                   )
@@ -457,14 +468,21 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
             _longPressTriggered = false;
             return;
           }
-          // In the expanded "All" and "No topic" sections, a normal
-          // tap is a bulk-selection gesture. Opening/editing remains
-          // available from the topic's overflow menu.
-          if (group == '__all__' || group == '__no_topic__' ||
-              (_selectionGroup == group && _selectedIds.isNotEmpty)) {
+          if (_selectionGroup == group) {
             _toggleSelection(group, note, !selected);
           } else {
             _run(() => widget.onEditTopic(note));
+          }
+        },
+        onLongPress: () {
+          if (group == '__all__' || group == '__no_topic__') {
+            if (_selectionGroup != group) {
+              setState(() {
+                _selectedIds.clear();
+                _selectionGroup = group;
+              });
+            }
+            _toggleSelection(group, note, !selected);
           }
         },
         trailing: Transform.translate(
