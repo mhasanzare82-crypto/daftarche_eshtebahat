@@ -5,6 +5,8 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
@@ -22,6 +24,40 @@ import java.text.Collator
 import java.util.Locale
 
 class WidgetTopicPickerActivity : Activity() {
+    private val tapHandler = Handler(Looper.getMainLooper())
+    private var pendingTopicId: String? = null
+    private var pendingTap: Runnable? = null
+    private var lastTapAt = 0L
+    private val doubleTapWindowMs = 350L
+
+    private fun handleTopicTap(noteId: String) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val isSecondTap = pendingTopicId == noteId &&
+            now - lastTapAt <= doubleTapWindowMs
+        if (isSecondTap) {
+            pendingTap?.let(tapHandler::removeCallbacks)
+            pendingTap = null
+            pendingTopicId = null
+            if (NotebookWidgetProvider.showSpecificTopic(this, noteId)) {
+                startActivity(Intent(this, WidgetTopicContentActivity::class.java))
+                finish()
+            }
+            return
+        }
+
+        pendingTap?.let(tapHandler::removeCallbacks)
+        pendingTopicId = noteId
+        lastTapAt = now
+        val action = Runnable {
+            if (pendingTopicId == noteId &&
+                NotebookWidgetProvider.showSpecificTopic(this, noteId)
+            ) finish()
+            pendingTopicId = null
+            pendingTap = null
+        }
+        pendingTap = action
+        tapHandler.postDelayed(action, doubleTapWindowMs)
+    }
     private val prefs by lazy {
         getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
     }
@@ -231,11 +267,7 @@ class WidgetTopicPickerActivity : Activity() {
                     setStroke(dp(1), Color.rgb(220, 225, 231))
                 }
                 setOnClickListener {
-                    if (NotebookWidgetProvider.showSpecificTopic(
-                            this@WidgetTopicPickerActivity,
-                            selectedNote.optString("id")
-                        )
-                    ) finish()
+                    handleTopicTap(selectedNote.optString("id"))
                 }
             }
             grid.addView(chip, ViewGroup.MarginLayoutParams(
