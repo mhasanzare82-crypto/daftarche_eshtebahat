@@ -185,7 +185,8 @@ class WidgetTopicPickerActivity : Activity() {
                 if (children.isEmpty()) return@forEach
                 addFolderHeader(folderId, folderName, children.size)
                 if (folderId in expandedFolders || query.isNotBlank()) {
-                    children.forEach { addNoteRow(it, true) }
+                    // Reuse the exact adaptive topic-grid renderer used in topic mode.
+                    addAdaptiveTopicGrid(children)
                 }
             }
             val unfiled = matching.filter {
@@ -195,7 +196,8 @@ class WidgetTopicPickerActivity : Activity() {
             if (unfiled.isNotEmpty()) {
                 addFolderHeader("__unfiled__", "بدون پوشه", unfiled.size)
                 if ("__unfiled__" in expandedFolders || query.isNotBlank()) {
-                    unfiled.forEach { addNoteRow(it, true) }
+                    // Keep unfiled topics consistent with the same adaptive grid.
+                    addAdaptiveTopicGrid(unfiled)
                 }
             }
         } else {
