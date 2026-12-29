@@ -63,7 +63,7 @@ class WidgetTopicPickerActivity : Activity() {
     private val prefs by lazy {
         getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
     }
-    private var folderMode = true
+    private var folderMode = false
     private var query = ""
     private val expandedFolders = mutableSetOf<String>()
     private lateinit var listContainer: LinearLayout
@@ -131,14 +131,14 @@ class WidgetTopicPickerActivity : Activity() {
             setPadding(0, dp(8), 0, dp(8))
         }
         val modeLabel = TextView(this).apply {
-            text = "نمایش پوشه‌ای"
+            text = "نمایش موضوعی"
             textSize = 14f
             setTextColor(Color.DKGRAY)
         }
         modeSwitch = Switch(this).apply {
             text = "نمایش موضوعی"
             textSize = 13f
-            isChecked = false
+            isChecked = true
             setOnCheckedChangeListener { _, checked ->
                 folderMode = !checked
                 modeLabel.text = if (folderMode) "نمایش پوشه‌ای" else "نمایش موضوعی"
