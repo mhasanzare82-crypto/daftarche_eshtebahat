@@ -457,7 +457,11 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
             _longPressTriggered = false;
             return;
           }
-          if (_selectionGroup == group && _selectedIds.isNotEmpty) {
+          // In the expanded "All" and "No topic" sections, a normal
+          // tap is a bulk-selection gesture. Opening/editing remains
+          // available from the topic's overflow menu.
+          if (group == '__all__' || group == '__no_topic__' ||
+              (_selectionGroup == group && _selectedIds.isNotEmpty)) {
             _toggleSelection(group, note, !selected);
           } else {
             _run(() => widget.onEditTopic(note));
