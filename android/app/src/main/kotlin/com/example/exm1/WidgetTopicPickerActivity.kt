@@ -65,7 +65,6 @@ class WidgetTopicPickerActivity : Activity() {
     }
     private var folderMode = false
     private var query = ""
-    private val expandedFolders = mutableSetOf<String>()
     private lateinit var listContainer: LinearLayout
     private lateinit var modeSwitch: Switch
     private lateinit var searchField: EditText
@@ -180,23 +179,27 @@ class WidgetTopicPickerActivity : Activity() {
         }
 
         if (folderMode) {
-            folderNames.forEach { (folderId, folderName) ->
+            // Folder sections follow Persian alphabetical order. Each section
+            // reuses the exact adaptive topic-grid renderer used by topic mode.
+            val folderCollator = Collator.getInstance(Locale("fa"))
+            val sortedFolders = folderNames.entries.sortedWith { first, second ->
+                folderCollator.compare(first.value, second.value)
+            }
+            sortedFolders.forEach { (folderId, folderName) ->
                 val children = matching.filter { it.optString("folderId") == folderId }
                 if (children.isEmpty()) return@forEach
-                addFolderHeader(folderId, folderName, children.size)
-                if (folderId in expandedFolders || query.isNotBlank()) {
-                    children.forEach { addNoteRow(it, true) }
-                }
+                addFolderHeader(folderName, children.size)
+                addAdaptiveTopicGrid(children, alphabeticalOnly = true)
             }
+
+            // Keep notes without a valid folder in a separate final section.
             val unfiled = matching.filter {
                 val folderId = it.optString("folderId")
                 folderId.isBlank() || folderId == "null" || !folderNames.containsKey(folderId)
             }
             if (unfiled.isNotEmpty()) {
-                addFolderHeader("__unfiled__", "بدون پوشه", unfiled.size)
-                if ("__unfiled__" in expandedFolders || query.isNotBlank()) {
-                    unfiled.forEach { addNoteRow(it, true) }
-                }
+                addFolderHeader("بدون پوشه", unfiled.size)
+                addAdaptiveTopicGrid(unfiled, alphabeticalOnly = true)
             }
         } else {
             addAdaptiveTopicGrid(matching)
@@ -213,7 +216,7 @@ class WidgetTopicPickerActivity : Activity() {
         }
     }
 
-    private fun addAdaptiveTopicGrid(matching: List<JSONObject>) {
+    private fun addAdaptiveTopicGrid(matching: List<JSONObject>, alphabeticalOnly: Boolean = false) {
         // Group duplicate titles into one selectable topic and rank topics by
         // their actual occurrence count, preserving notebook order for ties.
         val grouped = linkedMapOf<String, MutableList<JSONObject>>()
@@ -227,17 +230,26 @@ class WidgetTopicPickerActivity : Activity() {
         val alphabetical = compareBy<MutableList<JSONObject>, String>(persianCollator) {
             it.firstOrNull()?.optString("title").orEmpty().ifBlank { "بدون موضوع" }
         }
-        val popularTopics = grouped.values
-            .sortedWith(compareByDescending<MutableList<JSONObject>> { it.size }.then(alphabetical))
-            .take(5)
+        val popularTopics = if (alphabeticalOnly) {
+            emptyList()
+        } else {
+            grouped.values
+                .sortedWith(compareByDescending<MutableList<JSONObject>> { it.size }.then(alphabetical))
+                .take(5)
+        }
         val popularKeys = popularTopics.map {
             normalizeTopicTitle(it.firstOrNull()?.optString("title").orEmpty().ifBlank { "بدون موضوع" })
         }.toSet()
-        val remainingTopics = grouped.values
-            .filterNot {
-                normalizeTopicTitle(it.firstOrNull()?.optString("title").orEmpty().ifBlank { "بدون موضوع" }) in popularKeys
-            }
-            .sortedWith(alphabetical)
+        val remainingTopics = if (alphabeticalOnly) {
+            // Folder contents are a single uninterrupted alphabetical sequence.
+            grouped.values.sortedWith(alphabetical)
+        } else {
+            grouped.values
+                .filterNot {
+                    normalizeTopicTitle(it.firstOrNull()?.optString("title").orEmpty().ifBlank { "بدون موضوع" }) in popularKeys
+                }
+                .sortedWith(alphabetical)
+        }
         if (popularTopics.isEmpty() && remainingTopics.isEmpty()) return
 
         val grid = AdaptiveTopicFlowLayout(this).apply {
@@ -298,9 +310,13 @@ class WidgetTopicPickerActivity : Activity() {
             topic.firstOrNull()?.optString("title").orEmpty().trim()
                 .firstOrNull()?.toString() ?: "#"
         }.toSortedMap(persianCollator)
-        letterGroups.forEach { (letter, topics) ->
-            addLetterHeader(letter)
-            topics.forEach(::addTopicChip)
+        if (alphabeticalOnly) {
+            remainingTopics.forEach(::addTopicChip)
+        } else {
+            letterGroups.forEach { (letter, topics) ->
+                addLetterHeader(letter)
+                topics.forEach(::addTopicChip)
+            }
         }
         listContainer.addView(grid, matchWrap())
     }
@@ -315,38 +331,19 @@ class WidgetTopicPickerActivity : Activity() {
             .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
             .replace(Regex("\\s+"), " ")
 
-    private fun addFolderHeader(id: String, name: String, count: Int) {
+    private fun addFolderHeader(name: String, count: Int) {
+        // Folder names are section headings, not expandable fixed-size cards.
         val header = TextView(this).apply {
-            text = (if (id in expandedFolders || query.isNotBlank()) "▾  " else "▸  ") + name + "  ($count)"
+            text = "$name  ($count)"
             textSize = 15f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            textDirection = View.TEXT_DIRECTION_RTL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
             setTextColor(Color.rgb(40, 54, 68))
-            setPadding(dp(12), dp(13), dp(12), dp(13))
-            setBackgroundColor(Color.rgb(229, 234, 240))
-            setOnClickListener {
-                if (!expandedFolders.add(id)) expandedFolders.remove(id)
-                renderList()
-            }
+            setPadding(dp(8), dp(10), dp(8), dp(5))
         }
-        listContainer.addView(header, Linear(48))
-    }
-
-    private fun addNoteRow(note: JSONObject, indented: Boolean) {
-        val id = note.optString("id")
-        val title = note.optString("title").trim().ifBlank { "بدون موضوع" }
-        val row = TextView(this).apply {
-            text = "  •  $title"
-            textSize = 14f
-            setTextColor(Color.rgb(45, 50, 58))
-            gravity = Gravity.CENTER_VERTICAL or Gravity.RIGHT
-            setPadding(if (indented) dp(28) else dp(12), dp(10), dp(12), dp(10))
-            setBackgroundColor(Color.WHITE)
-            setOnClickListener {
-                handleTopicTap(id)
-            }
-        }
-        listContainer.addView(row, Linear(48))
-        val divider = View(this).apply { setBackgroundColor(Color.rgb(235, 237, 240)) }
-        listContainer.addView(divider, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)))
+        listContainer.addView(header, matchWrap())
     }
 
     private fun parseArray(raw: String?): JSONArray =
