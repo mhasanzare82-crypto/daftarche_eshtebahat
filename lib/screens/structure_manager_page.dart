@@ -55,7 +55,7 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
     _topicPressTimer?.cancel();
     _topicPressOrigin = event.position;
     _longPressTriggered = false;
-    _topicPressTimer = Timer(const Duration(seconds: 1), () {
+    _topicPressTimer = Timer(const Duration(seconds: 2), () => {
       if (!mounted) return;
       final selected = _selectionGroup == group && _selectedIds.contains(note.id);
       _longPressTriggered = true;
@@ -485,19 +485,6 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
             _toggleSelection(group, note, !selected);
           } else {
             _run(() => widget.onEditTopic(note));
-          }
-        },
-        onLongPress: () {
-          _endTopicPress();
-          _longPressTriggered = true;
-          if (group == '__all__' || group == '__no_topic__') {
-            if (_selectionGroup != group) {
-              setState(() {
-                _selectedIds.clear();
-                _selectionGroup = group;
-              });
-            }
-            _toggleSelection(group, note, !selected);
           }
         },
         trailing: Transform.translate(
