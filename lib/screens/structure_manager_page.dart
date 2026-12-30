@@ -353,7 +353,28 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
                     ? widget.onOpenNoTopic
                     : () => _toggleFolder(group),
             trailing: (isAll || isNoTopic)
-                ? null
+                ? IconButton(
+                    tooltip: _selectionGroup == group
+                        ? 'پایان انتخاب گروهی'
+                        : 'شروع انتخاب گروهی',
+                    onPressed: () {
+                      setState(() {
+                        if (_selectionGroup == group) {
+                          _selectedIds.clear();
+                          _selectionGroup = null;
+                        } else {
+                          _selectedIds.clear();
+                          _selectionGroup = group;
+                          _expanded.add(group);
+                        }
+                      });
+                    },
+                    icon: Icon(
+                      _selectionGroup == group
+                          ? Icons.checklist
+                          : Icons.library_add_check_outlined,
+                    ),
+                  )
                 : isUnfiled
                     ? IconButton(
                         tooltip: 'ایجاد موضوع بدون پوشه',
@@ -441,13 +462,13 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
         subtitle: Text(
           () {
             final updatedAt = note.updated.toLocal().toString().substring(0, 16);
-            final plainText = note.body
+            final normalizedBody = note.body
                 .replaceAll(RegExp(r'<[^>]*>'), ' ')
                 .replaceAll('&nbsp;', ' ')
                 .trim();
-            final wordCount = plainText.isEmpty
+            final wordCount = normalizedBody.isEmpty
                 ? 0
-                : plainText.split(RegExp(r'\s+')).where((word) => word.isNotEmpty).length;
+                : normalizedBody.split(RegExp(r'\s+')).where((word) => word.isNotEmpty).length;
             final imageCount = note.images.length;
             return '$updatedAt  •  $wordCount کلمه  •  $imageCount عکس';
           }(),
@@ -460,10 +481,23 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
             _longPressTriggered = false;
             return;
           }
-          if (_selectionGroup == group && _selectedIds.isNotEmpty) {
+          if (_selectionGroup == group) {
             _toggleSelection(group, note, !selected);
           } else {
             _run(() => widget.onEditTopic(note));
+          }
+        },
+        onLongPress: () {
+          _endTopicPress();
+          _longPressTriggered = true;
+          if (group == '__all__' || group == '__no_topic__') {
+            if (_selectionGroup != group) {
+              setState(() {
+                _selectedIds.clear();
+                _selectionGroup = group;
+              });
+            }
+            _toggleSelection(group, note, !selected);
           }
         },
         trailing: Transform.translate(
