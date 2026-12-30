@@ -2,9 +2,12 @@ package com.example.exm1
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
@@ -22,12 +25,46 @@ import java.text.Collator
 import java.util.Locale
 
 class WidgetTopicPickerActivity : Activity() {
+    private val tapHandler = Handler(Looper.getMainLooper())
+    private var pendingTopicId: String? = null
+    private var pendingTap: Runnable? = null
+    private var lastTapAt = 0L
+    private val doubleTapWindowMs = 350L
+
+    private fun handleTopicTap(noteId: String) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val isSecondTap = pendingTopicId == noteId &&
+            now - lastTapAt <= doubleTapWindowMs
+        if (isSecondTap) {
+            pendingTap?.let(tapHandler::removeCallbacks)
+            pendingTap = null
+            pendingTopicId = null
+            if (NotebookWidgetProvider.showSpecificTopic(this, noteId)) {
+                // Keep this picker Activity alive underneath the content Activity.
+                // Finishing it here would remove the topic list from the background.
+                startActivity(Intent(this, WidgetTopicContentActivity::class.java))
+            }
+            return
+        }
+
+        pendingTap?.let(tapHandler::removeCallbacks)
+        pendingTopicId = noteId
+        lastTapAt = now
+        val action = Runnable {
+            if (pendingTopicId == noteId &&
+                NotebookWidgetProvider.showSpecificTopic(this, noteId)
+            ) finish()
+            pendingTopicId = null
+            pendingTap = null
+        }
+        pendingTap = action
+        tapHandler.postDelayed(action, doubleTapWindowMs)
+    }
     private val prefs by lazy {
         getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
     }
-    private var folderMode = true
+    private var folderMode = false
     private var query = ""
-    private val expandedFolders = mutableSetOf<String>()
     private lateinit var listContainer: LinearLayout
     private lateinit var modeSwitch: Switch
     private lateinit var searchField: EditText
@@ -93,14 +130,14 @@ class WidgetTopicPickerActivity : Activity() {
             setPadding(0, dp(8), 0, dp(8))
         }
         val modeLabel = TextView(this).apply {
-            text = "نمایش پوشه‌ای"
+            text = "نمایش موضوعی"
             textSize = 14f
             setTextColor(Color.DKGRAY)
         }
         modeSwitch = Switch(this).apply {
             text = "نمایش موضوعی"
             textSize = 13f
-            isChecked = false
+            isChecked = true
             setOnCheckedChangeListener { _, checked ->
                 folderMode = !checked
                 modeLabel.text = if (folderMode) "نمایش پوشه‌ای" else "نمایش موضوعی"
@@ -142,23 +179,27 @@ class WidgetTopicPickerActivity : Activity() {
         }
 
         if (folderMode) {
-            folderNames.forEach { (folderId, folderName) ->
+            // Folder sections follow Persian alphabetical order. Each section
+            // reuses the exact adaptive topic-grid renderer used by topic mode.
+            val folderCollator = Collator.getInstance(Locale("fa"))
+            val sortedFolders = folderNames.entries.sortedWith { first, second ->
+                folderCollator.compare(first.value, second.value)
+            }
+            sortedFolders.forEach { (folderId, folderName) ->
                 val children = matching.filter { it.optString("folderId") == folderId }
                 if (children.isEmpty()) return@forEach
-                addFolderHeader(folderId, folderName, children.size)
-                if (folderId in expandedFolders || query.isNotBlank()) {
-                    children.forEach { addNoteRow(it, true) }
-                }
+                addFolderHeader(folderName, children.size)
+                addAdaptiveTopicGrid(children, alphabeticalOnly = true)
             }
+
+            // Keep notes without a valid folder in a separate final section.
             val unfiled = matching.filter {
                 val folderId = it.optString("folderId")
                 folderId.isBlank() || folderId == "null" || !folderNames.containsKey(folderId)
             }
             if (unfiled.isNotEmpty()) {
-                addFolderHeader("__unfiled__", "بدون پوشه", unfiled.size)
-                if ("__unfiled__" in expandedFolders || query.isNotBlank()) {
-                    unfiled.forEach { addNoteRow(it, true) }
-                }
+                addFolderHeader("بدون پوشه", unfiled.size)
+                addAdaptiveTopicGrid(unfiled, alphabeticalOnly = true)
             }
         } else {
             addAdaptiveTopicGrid(matching)
@@ -175,7 +216,7 @@ class WidgetTopicPickerActivity : Activity() {
         }
     }
 
-    private fun addAdaptiveTopicGrid(matching: List<JSONObject>) {
+    private fun addAdaptiveTopicGrid(matching: List<JSONObject>, alphabeticalOnly: Boolean = false) {
         // Group duplicate titles into one selectable topic and rank topics by
         // their actual occurrence count, preserving notebook order for ties.
         val grouped = linkedMapOf<String, MutableList<JSONObject>>()
@@ -189,17 +230,26 @@ class WidgetTopicPickerActivity : Activity() {
         val alphabetical = compareBy<MutableList<JSONObject>, String>(persianCollator) {
             it.firstOrNull()?.optString("title").orEmpty().ifBlank { "بدون موضوع" }
         }
-        val popularTopics = grouped.values
-            .sortedWith(compareByDescending<MutableList<JSONObject>> { it.size }.then(alphabetical))
-            .take(5)
+        val popularTopics = if (alphabeticalOnly) {
+            emptyList()
+        } else {
+            grouped.values
+                .sortedWith(compareByDescending<MutableList<JSONObject>> { it.size }.then(alphabetical))
+                .take(5)
+        }
         val popularKeys = popularTopics.map {
             normalizeTopicTitle(it.firstOrNull()?.optString("title").orEmpty().ifBlank { "بدون موضوع" })
         }.toSet()
-        val remainingTopics = grouped.values
-            .filterNot {
-                normalizeTopicTitle(it.firstOrNull()?.optString("title").orEmpty().ifBlank { "بدون موضوع" }) in popularKeys
-            }
-            .sortedWith(alphabetical)
+        val remainingTopics = if (alphabeticalOnly) {
+            // Folder contents are a single uninterrupted alphabetical sequence.
+            grouped.values.sortedWith(alphabetical)
+        } else {
+            grouped.values
+                .filterNot {
+                    normalizeTopicTitle(it.firstOrNull()?.optString("title").orEmpty().ifBlank { "بدون موضوع" }) in popularKeys
+                }
+                .sortedWith(alphabetical)
+        }
         if (popularTopics.isEmpty() && remainingTopics.isEmpty()) return
 
         val grid = AdaptiveTopicFlowLayout(this).apply {
@@ -231,11 +281,7 @@ class WidgetTopicPickerActivity : Activity() {
                     setStroke(dp(1), Color.rgb(220, 225, 231))
                 }
                 setOnClickListener {
-                    if (NotebookWidgetProvider.showSpecificTopic(
-                            this@WidgetTopicPickerActivity,
-                            selectedNote.optString("id")
-                        )
-                    ) finish()
+                    handleTopicTap(selectedNote.optString("id"))
                 }
             }
             grid.addView(chip, ViewGroup.MarginLayoutParams(
@@ -264,9 +310,13 @@ class WidgetTopicPickerActivity : Activity() {
             topic.firstOrNull()?.optString("title").orEmpty().trim()
                 .firstOrNull()?.toString() ?: "#"
         }.toSortedMap(persianCollator)
-        letterGroups.forEach { (letter, topics) ->
-            addLetterHeader(letter)
-            topics.forEach(::addTopicChip)
+        if (alphabeticalOnly) {
+            remainingTopics.forEach(::addTopicChip)
+        } else {
+            letterGroups.forEach { (letter, topics) ->
+                addLetterHeader(letter)
+                topics.forEach(::addTopicChip)
+            }
         }
         listContainer.addView(grid, matchWrap())
     }
@@ -281,40 +331,19 @@ class WidgetTopicPickerActivity : Activity() {
             .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
             .replace(Regex("\\s+"), " ")
 
-    private fun addFolderHeader(id: String, name: String, count: Int) {
+    private fun addFolderHeader(name: String, count: Int) {
+        // Folder names are section headings, not expandable fixed-size cards.
         val header = TextView(this).apply {
-            text = (if (id in expandedFolders || query.isNotBlank()) "▾  " else "▸  ") + name + "  ($count)"
+            text = "$name  ($count)"
             textSize = 15f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            textDirection = View.TEXT_DIRECTION_RTL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
             setTextColor(Color.rgb(40, 54, 68))
-            setPadding(dp(12), dp(13), dp(12), dp(13))
-            setBackgroundColor(Color.rgb(229, 234, 240))
-            setOnClickListener {
-                if (!expandedFolders.add(id)) expandedFolders.remove(id)
-                renderList()
-            }
+            setPadding(dp(8), dp(10), dp(8), dp(5))
         }
-        listContainer.addView(header, Linear(48))
-    }
-
-    private fun addNoteRow(note: JSONObject, indented: Boolean) {
-        val id = note.optString("id")
-        val title = note.optString("title").trim().ifBlank { "بدون موضوع" }
-        val row = TextView(this).apply {
-            text = "  •  $title"
-            textSize = 14f
-            setTextColor(Color.rgb(45, 50, 58))
-            gravity = Gravity.CENTER_VERTICAL or Gravity.RIGHT
-            setPadding(if (indented) dp(28) else dp(12), dp(10), dp(12), dp(10))
-            setBackgroundColor(Color.WHITE)
-            setOnClickListener {
-                if (NotebookWidgetProvider.showSpecificTopic(this@WidgetTopicPickerActivity, id)) {
-                    finish()
-                }
-            }
-        }
-        listContainer.addView(row, Linear(48))
-        val divider = View(this).apply { setBackgroundColor(Color.rgb(235, 237, 240)) }
-        listContainer.addView(divider, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)))
+        listContainer.addView(header, matchWrap())
     }
 
     private fun parseArray(raw: String?): JSONArray =
