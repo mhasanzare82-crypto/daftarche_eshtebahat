@@ -189,7 +189,7 @@ class WidgetTopicPickerActivity : Activity() {
                 val children = matching.filter { it.optString("folderId") == folderId }
                 if (children.isEmpty()) return@forEach
                 addFolderHeader(folderName, children.size)
-                addAdaptiveTopicGrid(children)
+                addAdaptiveTopicGrid(children, alphabeticalOnly = true)
             }
 
             // Keep notes without a valid folder in a separate final section.
@@ -199,7 +199,7 @@ class WidgetTopicPickerActivity : Activity() {
             }
             if (unfiled.isNotEmpty()) {
                 addFolderHeader("بدون پوشه", unfiled.size)
-                addAdaptiveTopicGrid(unfiled)
+                addAdaptiveTopicGrid(unfiled, alphabeticalOnly = true)
             }
         } else {
             addAdaptiveTopicGrid(matching)
@@ -216,7 +216,7 @@ class WidgetTopicPickerActivity : Activity() {
         }
     }
 
-    private fun addAdaptiveTopicGrid(matching: List<JSONObject>) {
+    private fun addAdaptiveTopicGrid(matching: List<JSONObject>, alphabeticalOnly: Boolean = false) {
         // Group duplicate titles into one selectable topic and rank topics by
         // their actual occurrence count, preserving notebook order for ties.
         val grouped = linkedMapOf<String, MutableList<JSONObject>>()
@@ -230,17 +230,26 @@ class WidgetTopicPickerActivity : Activity() {
         val alphabetical = compareBy<MutableList<JSONObject>, String>(persianCollator) {
             it.firstOrNull()?.optString("title").orEmpty().ifBlank { "بدون موضوع" }
         }
-        val popularTopics = grouped.values
-            .sortedWith(compareByDescending<MutableList<JSONObject>> { it.size }.then(alphabetical))
-            .take(5)
+        val popularTopics = if (alphabeticalOnly) {
+            emptyList()
+        } else {
+            grouped.values
+                .sortedWith(compareByDescending<MutableList<JSONObject>> { it.size }.then(alphabetical))
+                .take(5)
+        }
         val popularKeys = popularTopics.map {
             normalizeTopicTitle(it.firstOrNull()?.optString("title").orEmpty().ifBlank { "بدون موضوع" })
         }.toSet()
-        val remainingTopics = grouped.values
-            .filterNot {
-                normalizeTopicTitle(it.firstOrNull()?.optString("title").orEmpty().ifBlank { "بدون موضوع" }) in popularKeys
-            }
-            .sortedWith(alphabetical)
+        val remainingTopics = if (alphabeticalOnly) {
+            // Folder contents are a single uninterrupted alphabetical sequence.
+            grouped.values.sortedWith(alphabetical)
+        } else {
+            grouped.values
+                .filterNot {
+                    normalizeTopicTitle(it.firstOrNull()?.optString("title").orEmpty().ifBlank { "بدون موضوع" }) in popularKeys
+                }
+                .sortedWith(alphabetical)
+        }
         if (popularTopics.isEmpty() && remainingTopics.isEmpty()) return
 
         val grid = AdaptiveTopicFlowLayout(this).apply {
@@ -301,9 +310,13 @@ class WidgetTopicPickerActivity : Activity() {
             topic.firstOrNull()?.optString("title").orEmpty().trim()
                 .firstOrNull()?.toString() ?: "#"
         }.toSortedMap(persianCollator)
-        letterGroups.forEach { (letter, topics) ->
-            addLetterHeader(letter)
-            topics.forEach(::addTopicChip)
+        if (alphabeticalOnly) {
+            remainingTopics.forEach(::addTopicChip)
+        } else {
+            letterGroups.forEach { (letter, topics) ->
+                addLetterHeader(letter)
+                topics.forEach(::addTopicChip)
+            }
         }
         listContainer.addView(grid, matchWrap())
     }
