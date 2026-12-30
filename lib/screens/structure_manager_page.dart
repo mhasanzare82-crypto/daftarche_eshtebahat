@@ -55,7 +55,7 @@ class _StructureManagerPageState extends State<StructureManagerPage> {
     _topicPressTimer?.cancel();
     _topicPressOrigin = event.position;
     _longPressTriggered = false;
-    _topicPressTimer = Timer(const Duration(seconds: 2), () => {
+    _topicPressTimer = Timer(const Duration(seconds: 2), () {
       if (!mounted) return;
       final selected = _selectionGroup == group && _selectedIds.contains(note.id);
       _longPressTriggered = true;
