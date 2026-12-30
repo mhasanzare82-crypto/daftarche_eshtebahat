@@ -65,7 +65,6 @@ class WidgetTopicPickerActivity : Activity() {
     }
     private var folderMode = false
     private var query = ""
-    private val expandedFolders = mutableSetOf<String>()
     private lateinit var listContainer: LinearLayout
     private lateinit var modeSwitch: Switch
     private lateinit var searchField: EditText
@@ -332,25 +331,6 @@ class WidgetTopicPickerActivity : Activity() {
             setPadding(dp(8), dp(10), dp(8), dp(5))
         }
         listContainer.addView(header, matchWrap())
-    }
-
-    private fun addNoteRow(note: JSONObject, indented: Boolean) {
-        val id = note.optString("id")
-        val title = note.optString("title").trim().ifBlank { "بدون موضوع" }
-        val row = TextView(this).apply {
-            text = "  •  $title"
-            textSize = 14f
-            setTextColor(Color.rgb(45, 50, 58))
-            gravity = Gravity.CENTER_VERTICAL or Gravity.RIGHT
-            setPadding(if (indented) dp(28) else dp(12), dp(10), dp(12), dp(10))
-            setBackgroundColor(Color.WHITE)
-            setOnClickListener {
-                handleTopicTap(id)
-            }
-        }
-        listContainer.addView(row, Linear(48))
-        val divider = View(this).apply { setBackgroundColor(Color.rgb(235, 237, 240)) }
-        listContainer.addView(divider, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)))
     }
 
     private fun parseArray(raw: String?): JSONArray =
